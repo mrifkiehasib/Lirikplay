@@ -1,0 +1,6 @@
+{
+  "name": "LirikPlay",
+  "description": "Pemutar musik offline dengan deteksi lirik lokal LRC otomatis, pencarian lirik real-time via LRCLIB yang disimpan lokal, editor waktu lirik, antrean putar, daftar putar, dan sleep timer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

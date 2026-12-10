@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">LirikPlay</string>
+    <string name="tab_library">Pustaka</string>
+    <string name="tab_playlists">Daftar Putar</string>
+    <string name="search_tracks_hint">Cari judul, artis, atau album…</string>
+    <string name="add_audio_files">Tambah File Audio</string>
+    <string name="rescan_library">Pindai Ulang</string>
+    <string name="grant_audio_permission">Izinkan Akses Musik</string>
+    <string name="lyrics_tab">Lirik</string>
+    <string name="player_tab">Pemutar</string>
+    <string name="search_lyrics_online">Cari Lirik Online</string>
+    <string name="edit_lyrics">Edit Lirik &amp; Waktu</string>
+    <string name="import_lrc_file">Impor File .LRC</string>
+    <string name="queue_title">Antrean Putar</string>
+    <string name="sleep_timer_title">Pengatur Waktu Tidur</string>
+    <string name="notification_channel_name">Pemutar Musik</string>
+    <string name="notification_channel_desc">Kontrol pemutaran musik latar belakang LirikPlay</string>
+</resources>
