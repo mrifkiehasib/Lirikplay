@@ -28,7 +28,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -52,13 +51,10 @@ import com.example.lyrics.LrcParser
 import com.example.model.OnlineLyricCandidate
 import com.example.model.Track
 import com.example.ui.theme.LocalAdaptivePalette
-import com.example.ui.theme.ObsidianBorder
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceElevated
 import com.example.ui.theme.SuccessGreen
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+
+private val WORD_TAG_PREVIEW_REGEX = Regex("""<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>""")
+private val LINE_TAG_PREVIEW_REGEX = Regex("""\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?]""")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,7 +86,7 @@ fun LyricsSearchSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = ObsidianSurfaceElevated,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
             modifier = Modifier
@@ -107,17 +103,17 @@ fun LyricsSearchSheet(
                     Text(
                         text = "Cari Lirik di LRCLIB",
                         style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = "Hasil yang dipilih otomatis tersimpan offline",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 OutlinedButton(
                     onClick = onImportLocalLrc,
-                    border = BorderStroke(1.dp, ObsidianBorder),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 ) {
                     Icon(Icons.Rounded.UploadFile, null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -135,18 +131,18 @@ fun LyricsSearchSheet(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("Judul lagu & nama artis", color = TextMuted) },
+                    placeholder = { Text("Judul lagu & nama artis", color = adaptive.mutedText) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = ObsidianSurface,
-                        unfocusedContainerColor = ObsidianSurface,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                         focusedBorderColor = adaptive.accent,
-                        unfocusedBorderColor = ObsidianBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -177,7 +173,10 @@ fun LyricsSearchSheet(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator(color = adaptive.accent)
                             Spacer(modifier = Modifier.height(10.dp))
-                            Text("Mencari di LRCLIB…", color = TextSecondary)
+                            Text(
+                                text = "Mencari di LRCLIB…",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -192,7 +191,7 @@ fun LyricsSearchSheet(
                         Text(
                             text = errorMessage,
                             style = MaterialTheme.typography.bodyLarge,
-                            color = TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -203,11 +202,13 @@ fun LyricsSearchSheet(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(results, key = { it.id }) { candidate ->
+                            val isWordSynced = candidate.syncedLyrics?.contains(WORD_TAG_PREVIEW_REGEX) == true
                             val previewText = (candidate.syncedLyrics ?: candidate.plainLyrics)
                                 ?.lineSequence()
                                 ?.take(3)
                                 ?.joinToString(" • ")
-                                ?.replace(Regex("""\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?]"""), "")
+                                ?.replace(LINE_TAG_PREVIEW_REGEX, "")
+                                ?.replace(WORD_TAG_PREVIEW_REGEX, "")
                                 ?.trim()
                                 .orEmpty()
 
@@ -217,8 +218,8 @@ fun LyricsSearchSheet(
                                     .clickable { onSelectCandidate(candidate) }
                                     .testTag("lrclib_candidate_${candidate.id}"),
                                 shape = RoundedCornerShape(16.dp),
-                                color = ObsidianSurface,
-                                border = BorderStroke(1.dp, ObsidianBorder),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Row(
@@ -230,7 +231,7 @@ fun LyricsSearchSheet(
                                             Text(
                                                 text = candidate.trackName,
                                                 style = MaterialTheme.typography.titleMedium,
-                                                color = TextPrimary,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -240,7 +241,7 @@ fun LyricsSearchSheet(
                                             Text(
                                                 text = "${candidate.artistName}$durLabel",
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                color = TextSecondary,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -255,6 +256,7 @@ fun LyricsSearchSheet(
                                         ) {
                                             Text(
                                                 text = when {
+                                                    isWordSynced -> "Word Sync"
                                                     candidate.hasSynced -> "LRC Sinkron"
                                                     candidate.instrumental -> "Instrumental"
                                                     else -> "Teks Biasa"
@@ -270,7 +272,7 @@ fun LyricsSearchSheet(
                                         Text(
                                             text = previewText,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = TextMuted,
+                                            color = adaptive.mutedText,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )

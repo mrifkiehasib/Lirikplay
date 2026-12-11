@@ -32,6 +32,24 @@ class LyricsRepository(
     }
 
     /**
+     * Returns the existing LyricsSource if this track already has non-empty lyrics stored locally
+     * (cached in Room or via a local sidecar .lrc file).
+     */
+    suspend fun getExistingLocalLyricsSource(track: Track): LyricsSource? = withContext(Dispatchers.IO) {
+        val cached = dao.getLyricsByTrackKey(track.trackKey)
+            ?: dao.getLyricsByMetaKey(track.metaKey)
+        if (cached != null && (!cached.syncedLyrics.isNullOrBlank() || !cached.plainLyrics.isNullOrBlank())) {
+            return@withContext runCatching { LyricsSource.valueOf(cached.source) }
+                .getOrDefault(LyricsSource.LOCAL_LRC)
+        }
+        val sidecar = findLocalSidecarLrc(track)
+        if (!sidecar.isNullOrBlank()) {
+            return@withContext LyricsSource.LOCAL_LRC
+        }
+        null
+    }
+
+    /**
      * Resolution order:
      * 1. Local Room cache (exact trackKey, then metaKey fallback)
      * 2. Local .lrc sidecar file (direct path or MediaStore Files query)

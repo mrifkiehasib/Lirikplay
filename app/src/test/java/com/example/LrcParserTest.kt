@@ -30,6 +30,30 @@ class LrcParserTest {
     }
 
     @Test
+    fun parseEnhancedWordSyncLrc() {
+        val raw = """
+            [00:10.00]<00:10.00>Aku <00:10.60>ingin <00:11.20>pulang
+            [00:14.00] Baris biasa
+        """.trimIndent()
+
+        val result = LrcParser.parse(raw)
+        assertEquals(2, result.lines.size)
+        val wordLine = result.lines[0]
+        assertTrue(wordLine.isWordSynced)
+        assertEquals(3, wordLine.words.size)
+        assertEquals(10_000L, wordLine.words[0].startMs)
+        assertEquals(10_600L, wordLine.words[0].endMs)
+        assertEquals("Aku ", wordLine.words[0].text)
+        assertEquals(11_200L, wordLine.words[2].startMs)
+        assertEquals(14_000L, wordLine.words[2].endMs)
+        assertEquals("Aku ingin pulang", wordLine.text)
+
+        val plainLine = result.lines[1]
+        assertEquals(false, plainLine.isWordSynced)
+        assertEquals("Baris biasa", plainLine.text)
+    }
+
+    @Test
     fun findActiveLineIndexRespectsOffsetAndPositions() {
         val lines = LrcParser.parse(
             """
@@ -51,10 +75,15 @@ class LrcParserTest {
     }
 
     @Test
-    fun serializeProducesValidLrcFormat() {
+    fun serializeProducesValidLrcAndEnhancedLrc() {
         val lines = LrcParser.convertPlainTextToTimedSkeleton("Satu\nDua")
         val serialized = LrcParser.serialize(lines)
         assertTrue(serialized.contains("[00:00.00] Satu"))
         assertTrue(serialized.contains("[00:04.00] Dua"))
+
+        val parsedWord = LrcParser.parse("[00:05.00]<00:05.00>Halo <00:05.50>Dunia").lines
+        val roundTrip = LrcParser.serialize(parsedWord)
+        assertTrue(roundTrip.contains("<00:05.00>Halo "))
+        assertTrue(roundTrip.contains("<00:05.50>Dunia"))
     }
 }

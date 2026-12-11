@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -28,25 +30,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.LyricsUiState
 import com.example.model.Track
 import com.example.ui.theme.LocalAdaptivePalette
-import com.example.ui.theme.ObsidianBorder
-import com.example.ui.theme.ObsidianSurfaceElevated
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun MiniPlayerBar(
     track: Track,
     isPlaying: Boolean,
-    positionMs: Long,
+    positionFlow: StateFlow<Long>,
     durationMs: Long,
     lyricsUiState: LyricsUiState,
     activeLyricIndex: Int,
@@ -56,7 +57,6 @@ fun MiniPlayerBar(
     modifier: Modifier = Modifier,
 ) {
     val adaptive = LocalAdaptivePalette.current
-    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 
     val liveLyricSnippet = (lyricsUiState as? LyricsUiState.Available)?.let { state ->
         if (state.lyrics.isSynced && activeLyricIndex in state.lyrics.lines.indices) {
@@ -72,8 +72,8 @@ fun MiniPlayerBar(
             .clickable(onClick = onExpand)
             .testTag("mini_player_bar"),
         shape = RoundedCornerShape(18.dp),
-        color = ObsidianSurfaceElevated.copy(alpha = 0.96f),
-        border = BorderStroke(1.dp, adaptive.accent.copy(alpha = 0.28f)),
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, adaptive.accent.copy(alpha = 0.30f)),
         tonalElevation = 8.dp,
         shadowElevation = 10.dp,
     ) {
@@ -84,12 +84,21 @@ fun MiniPlayerBar(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TrackArtwork(
-                    track = track,
-                    contentDescription = "Sampul ${track.title}",
-                    modifier = Modifier.size(46.dp),
-                    shape = RoundedCornerShape(10.dp),
-                )
+                AnimatedContent(
+                    targetState = track,
+                    transitionSpec = {
+                        fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
+                            fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
+                    },
+                    label = "miniArtworkTransition",
+                ) { current ->
+                    TrackArtwork(
+                        track = current,
+                        contentDescription = "Sampul ${current.title}",
+                        modifier = Modifier.size(46.dp),
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(
                     modifier = Modifier.weight(1f),
@@ -98,7 +107,7 @@ fun MiniPlayerBar(
                     Text(
                         text = track.title,
                         style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -110,7 +119,7 @@ fun MiniPlayerBar(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (liveLyricSnippet != null) adaptive.accent else TextSecondary,
+                            color = if (liveLyricSnippet != null) adaptive.accent else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -144,18 +153,33 @@ fun MiniPlayerBar(
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Lagu Berikutnya",
-                        tint = TextPrimary,
+                        tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp),
-                color = adaptive.accent,
-                trackColor = ObsidianBorder,
+            MiniProgressBar(
+                positionFlow = positionFlow,
+                durationMs = durationMs,
             )
         }
     }
+}
+
+@Composable
+private fun MiniProgressBar(
+    positionFlow: StateFlow<Long>,
+    durationMs: Long,
+) {
+    val positionMs by positionFlow.collectAsStateWithLifecycle()
+    val adaptive = LocalAdaptivePalette.current
+    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+
+    LinearProgressIndicator(
+        progress = { progress },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp),
+        color = adaptive.accent,
+        trackColor = MaterialTheme.colorScheme.outline,
+    )
 }

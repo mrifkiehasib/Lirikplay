@@ -11,14 +11,15 @@ import androidx.palette.graphics.Palette
 import com.example.model.Track
 import com.example.ui.theme.AdaptivePalette
 import com.example.ui.theme.DefaultAmber
+import com.example.ui.theme.DefaultAmberLightTheme
 import com.example.ui.theme.DefaultCoral
-import com.example.ui.theme.ObsidianBg
+import com.example.ui.theme.DefaultCoralLightTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 object AlbumArtHelper {
 
-    private val bitmapCache = object : LruCache<String, Bitmap>(32) {}
+    private val bitmapCache = object : LruCache<String, Bitmap>(48) {}
 
     suspend fun loadAlbumArtBitmap(context: Context, track: Track): Bitmap? =
         withContext(Dispatchers.IO) {
@@ -26,32 +27,30 @@ object AlbumArtHelper {
 
             var decoded: Bitmap? = null
 
-            // 1. Try MediaStore albumArtUri first
-            if (track.albumArtUri != null) {
-                decoded = try {
-                    context.contentResolver.openInputStream(track.albumArtUri)?.use { stream ->
-                        decodeSampledBitmap(stream.readBytes(), 512)
-                    }
+            // 1. Prefer song-level embedded picture first ("gambar lagu kalau ada")
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(context, track.uri)
+                val artBytes = retriever.embeddedPicture
+                if (artBytes != null && artBytes.isNotEmpty()) {
+                    decoded = decodeSampledBitmap(artBytes, 440)
+                }
+            } catch (_: Exception) {
+            } finally {
+                try {
+                    retriever.release()
                 } catch (_: Exception) {
-                    null
                 }
             }
 
-            // 2. Fallback to embedded picture inside audio file (works for SAF & MediaStore)
-            if (decoded == null) {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(context, track.uri)
-                    val artBytes = retriever.embeddedPicture
-                    if (artBytes != null && artBytes.isNotEmpty()) {
-                        decoded = decodeSampledBitmap(artBytes, 512)
+            // 2. Fallback to MediaStore album cover URI ("atau album")
+            if (decoded == null && track.albumArtUri != null) {
+                decoded = try {
+                    context.contentResolver.openInputStream(track.albumArtUri)?.use { stream ->
+                        decodeSampledBitmap(stream.readBytes(), 440)
                     }
                 } catch (_: Exception) {
-                } finally {
-                    try {
-                        retriever.release()
-                    } catch (_: Exception) {
-                    }
+                    null
                 }
             }
 
@@ -79,31 +78,49 @@ object AlbumArtHelper {
                 ?: palette.darkMutedSwatch?.rgb
                 ?: palette.dominantSwatch?.rgb
 
-            val safeAccent = ensureDarkSurfaceContrast(primaryRgb, DefaultCoral)
-            val safeSecondary = ensureDarkSurfaceContrast(secondaryRgb, DefaultAmber)
-            val ambientTop = if (darkRgb != null) {
-                val darkened = ColorUtils.blendARGB(darkRgb, android.graphics.Color.BLACK, 0.58f)
-                Color(darkened)
+            val lightRgb = palette.lightVibrantSwatch?.rgb
+                ?: palette.lightMutedSwatch?.rgb
+                ?: palette.vibrantSwatch?.rgb
+                ?: palette.dominantSwatch?.rgb
+
+            // Dark mode tokens
+            val darkAccent = ensureContrastColor(primaryRgb, DefaultCoral, minL = 0.58f, maxL = 0.78f)
+            val darkSecondary = ensureContrastColor(secondaryRgb, DefaultAmber, minL = 0.58f, maxL = 0.78f)
+            val darkAmbientTop = if (darkRgb != null) {
+                Color(ColorUtils.blendARGB(darkRgb, android.graphics.Color.BLACK, 0.56f))
             } else {
-                Color(ColorUtils.blendARGB(primaryRgb, android.graphics.Color.BLACK, 0.72f))
+                Color(ColorUtils.blendARGB(primaryRgb, android.graphics.Color.BLACK, 0.70f))
             }
 
+            // Light mode tokens (soft pastel top wash + deeper saturated accent for WCAG contrast on white)
+            val lightAccent = ensureContrastColor(primaryRgb, DefaultCoralLightTheme, minL = 0.34f, maxL = 0.48f)
+            val lightSecondary = ensureContrastColor(secondaryRgb, DefaultAmberLightTheme, minL = 0.34f, maxL = 0.48f)
+            val lightBase = lightRgb ?: primaryRgb
+            val lightAmbientTop = Color(
+                ColorUtils.blendARGB(lightBase, android.graphics.Color.parseColor("#F5F6FA"), 0.74f),
+            )
+
             AdaptivePalette(
-                accent = safeAccent,
-                secondaryAccent = safeSecondary,
-                ambientTop = ambientTop,
-                ambientBottom = ObsidianBg,
+                darkAccent = darkAccent,
+                darkSecondaryAccent = darkSecondary,
+                darkAmbientTop = darkAmbientTop,
+                lightAccent = lightAccent,
+                lightSecondaryAccent = lightSecondary,
+                lightAmbientTop = lightAmbientTop,
             )
         }
 
-    private fun ensureDarkSurfaceContrast(rgb: Int, fallback: Color): Color {
+    private fun ensureContrastColor(
+        rgb: Int,
+        fallback: Color,
+        minL: Float,
+        maxL: Float,
+    ): Color {
         val hsl = FloatArray(3)
         ColorUtils.colorToHSL(rgb, hsl)
-        // Boost saturation slightly if muted and lift lightness for crisp readability on #0B0D12
-        if (hsl[1] < 0.25f) return fallback
-        hsl[2] = hsl[2].coerceIn(0.58f, 0.78f)
-        val adjusted = ColorUtils.HSLToColor(hsl)
-        return Color(adjusted)
+        if (hsl[1] < 0.22f) return fallback
+        hsl[2] = hsl[2].coerceIn(minL, maxL)
+        return Color(ColorUtils.HSLToColor(hsl))
     }
 
     private fun decodeSampledBitmap(bytes: ByteArray, maxDim: Int): Bitmap? {

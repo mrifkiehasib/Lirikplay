@@ -7,10 +7,19 @@ enum class LyricsSource(val displayLabel: String) {
     MANUAL("Diedit Manual"),
 }
 
+data class WordToken(
+    val startMs: Long,
+    val endMs: Long,
+    val text: String,
+)
+
 data class LyricLine(
     val timestampMs: Long,
     val text: String,
-)
+    val words: List<WordToken> = emptyList(),
+) {
+    val isWordSynced: Boolean get() = words.isNotEmpty()
+}
 
 data class ResolvedLyrics(
     val trackKey: String,
@@ -22,6 +31,7 @@ data class ResolvedLyrics(
     val isInstrumental: Boolean = false,
 ) {
     val isSynced: Boolean get() = lines.isNotEmpty()
+    val hasWordSync: Boolean get() = lines.any { it.isWordSynced }
 }
 
 sealed interface LyricsUiState {
@@ -45,3 +55,10 @@ data class OnlineLyricCandidate(
 ) {
     val hasSynced: Boolean get() = !syncedLyrics.isNullOrBlank()
 }
+
+data class PendingLyricsOverwrite(
+    val track: Track,
+    val existingSource: LyricsSource,
+    val candidate: OnlineLyricCandidate? = null,
+    val isRefreshOnline: Boolean = false,
+)

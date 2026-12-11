@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.TimerOff
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,16 +46,67 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.lyrics.LrcParser
+import com.example.model.PendingLyricsOverwrite
 import com.example.model.PlaylistSummary
 import com.example.model.SleepTimerPreset
 import com.example.model.SleepTimerState
 import com.example.model.Track
 import com.example.ui.theme.LocalAdaptivePalette
-import com.example.ui.theme.ObsidianBorder
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceElevated
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+
+@Composable
+fun LyricsOverwriteConfirmDialog(
+    pending: PendingLyricsOverwrite,
+    onConfirmOverwrite: () -> Unit,
+    onKeepLocal: () -> Unit,
+) {
+    val adaptive = LocalAdaptivePalette.current
+    val candidateInfo = pending.candidate?.let {
+        "\n\nLirik online baru: \"${it.trackName}\" — ${it.artistName}"
+    }.orEmpty()
+
+    AlertDialog(
+        onDismissRequest = onKeepLocal,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = adaptive.secondaryAccent,
+            )
+        },
+        title = {
+            Text(
+                text = "Timpa Lirik Lokal?",
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
+        text = {
+            Text(
+                text = "Lagu \"${pending.track.title}\" sudah memiliki lirik lokal (${pending.existingSource.displayLabel}). " +
+                    "Menyimpan lirik online akan mengganti lirik lokal yang ada saat ini.$candidateInfo",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmOverwrite,
+                colors = ButtonDefaults.buttonColors(containerColor = adaptive.accent),
+                modifier = Modifier.testTag("confirm_overwrite_lyrics_button"),
+            ) {
+                Text("Ganti & Simpan")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onKeepLocal,
+                modifier = Modifier.testTag("keep_local_lyrics_button"),
+            ) {
+                Text("Pertahankan Lokal", color = MaterialTheme.colorScheme.onSurface)
+            }
+        },
+    )
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -69,12 +121,12 @@ fun SleepTimerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = ObsidianSurfaceElevated,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         icon = {
             Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = adaptive.accent)
         },
         title = {
-            Text("Pengatur Waktu Tidur", color = TextPrimary)
+            Text("Pengatur Waktu Tidur", color = MaterialTheme.colorScheme.onSurface)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -83,7 +135,7 @@ fun SleepTimerDialog(
                         Text(
                             text = "Pilih durasi sebelum musik dijeda secara otomatis.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     SleepTimerState.EndOfTrack -> {
@@ -126,11 +178,11 @@ fun SleepTimerDialog(
                                 onSelectMinutes(preset.minutes)
                                 onDismiss()
                             },
-                            border = BorderStroke(1.dp, ObsidianBorder),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.testTag("sleep_preset_${preset.minutes}"),
                         ) {
-                            Text(preset.label, color = TextPrimary)
+                            Text(preset.label, color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                     OutlinedButton(
@@ -186,7 +238,7 @@ fun AddToPlaylistSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = ObsidianSurfaceElevated,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
             modifier = Modifier
@@ -197,12 +249,12 @@ fun AddToPlaylistSheet(
             Text(
                 text = "Tambah ke Daftar Putar",
                 style = MaterialTheme.typography.titleLarge,
-                color = TextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = track.title,
                 style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(14.dp))
 
@@ -246,8 +298,8 @@ fun AddToPlaylistSheet(
                                 onDismiss()
                             },
                         shape = RoundedCornerShape(14.dp),
-                        color = ObsidianSurface,
-                        border = BorderStroke(1.dp, ObsidianBorder),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -260,8 +312,16 @@ fun AddToPlaylistSheet(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(playlist.name, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                                Text("${playlist.trackCount} lagu", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                Text(
+                                    playlist.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    "${playlist.trackCount} lagu",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }

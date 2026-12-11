@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,11 +62,6 @@ import com.example.model.PlaylistSummary
 import com.example.model.Track
 import com.example.ui.components.TrackArtwork
 import com.example.ui.theme.LocalAdaptivePalette
-import com.example.ui.theme.ObsidianBorder
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceElevated
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 
 @Composable
 fun PlaylistsScreen(
@@ -91,270 +90,282 @@ fun PlaylistsScreen(
 
     val activePlaylist = playlists.firstOrNull { it.id == selectedPlaylistId }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        adaptive.ambientTop.copy(alpha = 0.45f),
+                        adaptive.ambientTop.copy(alpha = 0.55f),
                         MaterialTheme.colorScheme.background,
                     ),
                 ),
             ),
     ) {
-        if (activePlaylist != null) {
-            // Detail view
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = { onOpenPlaylist(null) },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali", tint = TextPrimary)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = activePlaylist.name,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "${selectedPlaylistTracks.size} lagu",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                    )
-                }
-                IconButton(
-                    onClick = { renameTarget = activePlaylist },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "Ubah nama", tint = TextSecondary)
-                }
-                IconButton(
-                    onClick = { onDeletePlaylist(activePlaylist.id) },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus daftar putar", tint = MaterialTheme.colorScheme.error)
-                }
-            }
-
-            if (selectedPlaylistTracks.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Button(
-                        onClick = { onPlayTrackList(selectedPlaylistTracks, 0) },
-                        colors = ButtonDefaults.buttonColors(containerColor = adaptive.accent),
-                        modifier = Modifier.weight(1f),
+        AnimatedContent(
+            targetState = activePlaylist,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "playlistViewTransition",
+        ) { playlist ->
+            if (playlist != null) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Putar Semua")
+                        IconButton(
+                            onClick = { onOpenPlaylist(null) },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Kembali",
+                                tint = MaterialTheme.colorScheme.onBackground,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = playlist.name,
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${selectedPlaylistTracks.size} lagu",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
+                            onClick = { renameTarget = playlist },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Ubah nama", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(
+                            onClick = { onDeletePlaylist(playlist.id) },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus daftar putar", tint = MaterialTheme.colorScheme.error)
+                        }
                     }
-                    OutlinedButton(
-                        onClick = { onShuffleTracks(selectedPlaylistTracks) },
-                        border = BorderStroke(1.dp, ObsidianBorder),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Rounded.Shuffle, null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Acak")
-                    }
-                }
-            }
 
-            if (selectedPlaylistTracks.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Daftar putar ini masih kosong. Tambahkan lagu lewat menu titik tiga di Pustaka atau pemutar.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TextSecondary,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp, top = 6.dp),
-                ) {
-                    itemsIndexed(selectedPlaylistTracks, key = { _, t -> t.trackKey }) { idx, track ->
+                    if (selectedPlaylistTracks.isNotEmpty()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onPlayTrackList(selectedPlaylistTracks, idx) }
-                                .padding(horizontal = 20.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(horizontal = 20.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            TrackArtwork(
-                                track = track,
-                                contentDescription = track.title,
-                                modifier = Modifier.size(48.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (currentTrack?.trackKey == track.trackKey) adaptive.accent else TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = "${track.artist} • ${LrcParser.formatDuration(track.durationMs)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            IconButton(
-                                onClick = { onRemoveTrackFromPlaylist(activePlaylist.id, track) },
-                                modifier = Modifier.size(48.dp),
+                            Button(
+                                onClick = { onPlayTrackList(selectedPlaylistTracks, 0) },
+                                colors = ButtonDefaults.buttonColors(containerColor = adaptive.accent),
+                                modifier = Modifier.weight(1f),
                             ) {
-                                Icon(
-                                    Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Keluarkan dari daftar putar",
-                                    tint = TextSecondary,
-                                )
+                                Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Putar Semua")
+                            }
+                            OutlinedButton(
+                                onClick = { onShuffleTracks(selectedPlaylistTracks) },
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Acak")
                             }
                         }
                     }
-                }
-            }
-        } else {
-            // Playlists overview
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
-                    Text(
-                        text = "Daftar Putar",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = TextPrimary,
-                    )
-                    Text(
-                        text = "${playlists.size} daftar putar tersimpan lokal",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                    )
-                }
-                Button(
-                    onClick = { showCreateDialog = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = adaptive.accent),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.testTag("create_playlist_button"),
-                ) {
-                    Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Buat Baru")
-                }
-            }
 
-            if (playlists.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(28.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Surface(
-                            shape = CircleShape,
-                            color = adaptive.accent.copy(alpha = 0.14f),
-                            modifier = Modifier.size(72.dp),
+                    if (selectedPlaylistTracks.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.QueueMusic,
-                                    contentDescription = null,
-                                    tint = adaptive.accent,
-                                    modifier = Modifier.size(34.dp),
-                                )
+                            Text(
+                                text = "Daftar putar ini masih kosong. Tambahkan lagu lewat menu titik tiga di Pustaka atau pemutar.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp, top = 6.dp),
+                        ) {
+                            itemsIndexed(selectedPlaylistTracks, key = { _, t -> t.trackKey }) { idx, track ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onPlayTrackList(selectedPlaylistTracks, idx) }
+                                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TrackArtwork(
+                                        track = track,
+                                        contentDescription = track.title,
+                                        modifier = Modifier.size(48.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = track.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = if (currentTrack?.trackKey == track.trackKey) adaptive.accent else MaterialTheme.colorScheme.onBackground,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${track.artist} • ${LrcParser.formatDuration(track.durationMs)}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onRemoveTrackFromPlaylist(playlist.id, track) },
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Keluarkan dari daftar putar",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                             }
                         }
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "Belum ada daftar putar",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = TextPrimary,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Susun koleksi lagu favorit Anda dalam daftar putar kustom offline.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary,
-                        )
                     }
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        bottom = bottomContentPadding + 16.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(playlists, key = { it.id }) { playlist ->
-                        val coverTrack = playlist.coverUri?.let { uri ->
-                            allTracks.firstOrNull { it.albumArtUri == uri || it.uri == uri }
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column {
+                            Text(
+                                text = "Daftar Putar",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            Text(
+                                text = "${playlists.size} daftar putar tersimpan lokal",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { onOpenPlaylist(playlist.id) }
-                                .testTag("playlist_card_${playlist.id}"),
-                            shape = RoundedCornerShape(16.dp),
-                            color = ObsidianSurface,
-                            border = BorderStroke(1.dp, ObsidianBorder),
+                        Button(
+                            onClick = { showCreateDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = adaptive.accent),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.testTag("create_playlist_button"),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                TrackArtwork(
-                                    track = coverTrack,
-                                    contentDescription = playlist.name,
-                                    modifier = Modifier.size(56.dp),
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = playlist.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${playlist.trackCount} lagu",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = TextSecondary,
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { renameTarget = playlist },
-                                    modifier = Modifier.size(48.dp),
+                            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Buat Baru")
+                        }
+                    }
+
+                    if (playlists.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(28.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = adaptive.accent.copy(alpha = 0.14f),
+                                    modifier = Modifier.size(72.dp),
                                 ) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "Ubah nama", tint = TextSecondary)
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.QueueMusic,
+                                            contentDescription = null,
+                                            tint = adaptive.accent,
+                                            modifier = Modifier.size(34.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Text(
+                                    text = "Belum ada daftar putar",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Susun koleksi lagu favorit Anda dalam daftar putar kustom offline.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 16.dp,
+                                end = 16.dp,
+                                bottom = bottomContentPadding + 16.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(playlists, key = { it.id }) { item ->
+                                val coverTrack = item.coverUri?.let { uri ->
+                                    allTracks.firstOrNull { it.albumArtUri == uri || it.uri == uri }
+                                }
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable { onOpenPlaylist(item.id) }
+                                        .testTag("playlist_card_${item.id}"),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        TrackArtwork(
+                                            track = coverTrack,
+                                            contentDescription = item.name,
+                                            modifier = Modifier.size(56.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(14.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.name,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "${item.trackCount} lagu",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { renameTarget = item },
+                                            modifier = Modifier.size(48.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = "Ubah nama", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -402,8 +413,8 @@ private fun PlaylistNameDialog(
     var name by remember { mutableStateOf(initialName) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = ObsidianSurfaceElevated,
-        title = { Text(title, color = TextPrimary) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        title = { Text(title, color = MaterialTheme.colorScheme.onSurface) },
         text = {
             OutlinedTextField(
                 value = name,

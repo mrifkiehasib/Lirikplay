@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Track
 import com.example.player.AlbumArtHelper
-import com.example.ui.theme.ObsidianSurfaceElevated
 
 @Composable
 fun TrackArtwork(
@@ -46,7 +46,7 @@ fun TrackArtwork(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(ObsidianSurfaceElevated),
+            .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
         val loaded = bitmap
         if (loaded != null) {

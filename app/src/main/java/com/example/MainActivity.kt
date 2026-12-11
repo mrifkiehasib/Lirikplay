@@ -10,9 +10,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -29,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -47,10 +54,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,23 +70,27 @@ import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NowPlayingSheet
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.sheets.AddToPlaylistSheet
+import com.example.ui.sheets.EqualizerSheet
 import com.example.ui.sheets.LyricsEditorSheet
+import com.example.ui.sheets.LyricsOverwriteConfirmDialog
 import com.example.ui.sheets.LyricsSearchSheet
 import com.example.ui.sheets.QueueSheet
 import com.example.ui.sheets.SleepTimerDialog
 import com.example.ui.theme.LirikPlayTheme
 import com.example.ui.theme.LocalAdaptivePalette
-import com.example.ui.theme.ObsidianBg
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ),
         )
         setContent {
             LirikPlayRoot()
@@ -93,10 +104,31 @@ fun LirikPlayRoot(
 ) {
     val context = LocalContext.current
     val adaptivePalette by viewModel.adaptivePalette.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
 
-    LirikPlayTheme(adaptivePalette = adaptivePalette) {
+    LirikPlayTheme(
+        themeMode = themeMode,
+        adaptivePalette = adaptivePalette,
+    ) {
         val adaptive = LocalAdaptivePalette.current
         val snackbarHostState = remember { SnackbarHostState() }
+
+        // Keep system status/navigation bar icon contrast in sync with active dark/light theme
+        LaunchedEffect(adaptive.isDark) {
+            val activity = context as? ComponentActivity ?: return@LaunchedEffect
+            val barStyle = if (adaptive.isDark) {
+                SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                )
+            }
+            activity.enableEdgeToEdge(
+                statusBarStyle = barStyle,
+                navigationBarStyle = barStyle,
+            )
+        }
 
         val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
         val filteredTracks by viewModel.filteredTracks.collectAsStateWithLifecycle()
@@ -117,11 +149,13 @@ fun LirikPlayRoot(
         val queue by viewModel.queue.collectAsStateWithLifecycle()
         val currentQueueIndex by viewModel.currentQueueIndex.collectAsStateWithLifecycle()
         val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
-        val currentPositionMs by viewModel.currentPositionMs.collectAsStateWithLifecycle()
         val durationMs by viewModel.durationMs.collectAsStateWithLifecycle()
         val shuffleEnabled by viewModel.shuffleEnabled.collectAsStateWithLifecycle()
         val repeatMode by viewModel.repeatMode.collectAsStateWithLifecycle()
         val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
+
+        val equalizerSettings by viewModel.equalizerSettings.collectAsStateWithLifecycle()
+        val equalizerHardwareInfo by viewModel.equalizerHardwareInfo.collectAsStateWithLifecycle()
 
         val lyricsUiState by viewModel.lyricsUiState.collectAsStateWithLifecycle()
         val activeLyricIndex by viewModel.activeLyricIndex.collectAsStateWithLifecycle()
@@ -129,12 +163,14 @@ fun LirikPlayRoot(
         val isPlayerExpanded by viewModel.isPlayerExpanded.collectAsStateWithLifecycle()
         val searchLyricsTrack by viewModel.showLyricsSearchForTrack.collectAsStateWithLifecycle()
         val editLyricsTrack by viewModel.showLyricsEditorForTrack.collectAsStateWithLifecycle()
+        val pendingLyricsOverwrite by viewModel.pendingLyricsOverwrite.collectAsStateWithLifecycle()
         val onlineResults by viewModel.onlineSearchResults.collectAsStateWithLifecycle()
         val isSearchingOnline by viewModel.isSearchingOnline.collectAsStateWithLifecycle()
         val onlineSearchError by viewModel.onlineSearchError.collectAsStateWithLifecycle()
 
         var showQueueSheet by remember { mutableStateOf(false) }
         var showSleepTimerDialog by remember { mutableStateOf(false) }
+        var showEqualizerSheet by remember { mutableStateOf(false) }
         var playlistTargetTrack by remember { mutableStateOf<Track?>(null) }
         var lrcImportTargetTrack by remember { mutableStateOf<Track?>(null) }
         var askedNotificationPermission by remember { mutableStateOf(false) }
@@ -204,31 +240,44 @@ fun LirikPlayRoot(
             }
         }
 
+        val sheetSpringSpec = remember {
+            spring<IntOffset>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+        }
+
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavigationRail = maxWidth >= 600.dp
 
             Scaffold(
-                containerColor = ObsidianBg,
+                containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
                     if (!useNavigationRail && !isPlayerExpanded) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            currentTrack?.let { active ->
-                                MiniPlayerBar(
-                                    track = active,
-                                    isPlaying = isPlaying,
-                                    positionMs = currentPositionMs,
-                                    durationMs = durationMs,
-                                    lyricsUiState = lyricsUiState,
-                                    activeLyricIndex = activeLyricIndex,
-                                    onExpand = { viewModel.setPlayerExpanded(true) },
-                                    onTogglePlayPause = viewModel::togglePlayPause,
-                                    onSkipNext = viewModel::skipToNext,
-                                )
+                            AnimatedVisibility(
+                                visible = currentTrack != null,
+                                enter = slideInVertically(sheetSpringSpec) { it } + fadeIn(),
+                                exit = slideOutVertically(sheetSpringSpec) { it } + fadeOut(),
+                            ) {
+                                currentTrack?.let { active ->
+                                    MiniPlayerBar(
+                                        track = active,
+                                        isPlaying = isPlaying,
+                                        positionFlow = viewModel.currentPositionMs,
+                                        durationMs = durationMs,
+                                        lyricsUiState = lyricsUiState,
+                                        activeLyricIndex = activeLyricIndex,
+                                        onExpand = { viewModel.setPlayerExpanded(true) },
+                                        onTogglePlayPause = viewModel::togglePlayPause,
+                                        onSkipNext = viewModel::skipToNext,
+                                    )
+                                }
                             }
                             NavigationBar(
-                                containerColor = ObsidianSurface,
+                                containerColor = MaterialTheme.colorScheme.surface,
                                 windowInsets = WindowInsets.navigationBars,
                             ) {
                                 NavigationBarItem(
@@ -240,8 +289,8 @@ fun LirikPlayRoot(
                                         selectedIconColor = adaptive.accent,
                                         selectedTextColor = adaptive.accent,
                                         indicatorColor = adaptive.accent.copy(alpha = 0.16f),
-                                        unselectedIconColor = TextSecondary,
-                                        unselectedTextColor = TextSecondary,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     ),
                                     modifier = Modifier.testTag("nav_tab_library"),
                                 )
@@ -254,8 +303,8 @@ fun LirikPlayRoot(
                                         selectedIconColor = adaptive.accent,
                                         selectedTextColor = adaptive.accent,
                                         indicatorColor = adaptive.accent.copy(alpha = 0.16f),
-                                        unselectedIconColor = TextSecondary,
-                                        unselectedTextColor = TextSecondary,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     ),
                                     modifier = Modifier.testTag("nav_tab_playlists"),
                                 )
@@ -271,7 +320,7 @@ fun LirikPlayRoot(
                 ) {
                     if (useNavigationRail && !isPlayerExpanded) {
                         NavigationRail(
-                            containerColor = ObsidianSurface,
+                            containerColor = MaterialTheme.colorScheme.surface,
                             modifier = Modifier.fillMaxHeight(),
                         ) {
                             NavigationRailItem(
@@ -283,8 +332,8 @@ fun LirikPlayRoot(
                                     selectedIconColor = adaptive.accent,
                                     selectedTextColor = adaptive.accent,
                                     indicatorColor = adaptive.accent.copy(alpha = 0.16f),
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),
                             )
                             NavigationRailItem(
@@ -296,8 +345,8 @@ fun LirikPlayRoot(
                                     selectedIconColor = adaptive.accent,
                                     selectedTextColor = adaptive.accent,
                                     indicatorColor = adaptive.accent.copy(alpha = 0.16f),
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),
                             )
                         }
@@ -305,60 +354,70 @@ fun LirikPlayRoot(
 
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         val bottomSpacer = if (useNavigationRail && currentTrack != null) 84.dp else 0.dp
-                        when (selectedTab) {
-                            MainTab.LIBRARY -> LibraryScreen(
-                                tracks = filteredTracks,
-                                albumGroups = albumGroups,
-                                artistGroups = artistGroups,
-                                tracksWithLyrics = tracksWithLyrics,
-                                currentTrack = currentTrack,
-                                isPlaying = isPlaying,
-                                isScanning = isScanning,
-                                hasAudioPermission = hasAudioPermission,
-                                selectedFilter = libraryFilter,
-                                searchQuery = searchQuery,
-                                bottomContentPadding = bottomSpacer,
-                                onSelectFilter = viewModel::setLibraryFilter,
-                                onSearchQueryChange = viewModel::setSearchQuery,
-                                onRequestAudioPermission = {
-                                    audioPermissionLauncher.launch(audioPermission)
-                                },
-                                onImportAudioFiles = {
-                                    audioFilesPicker.launch(arrayOf("audio/*"))
-                                },
-                                onRescanLibrary = {
-                                    if (hasAudioPermission) {
-                                        viewModel.scanLibrary()
-                                    } else {
+                        AnimatedContent(
+                            targetState = selectedTab,
+                            transitionSpec = {
+                                fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
+                                    fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
+                            },
+                            label = "mainTabTransition",
+                        ) { tab ->
+                            when (tab) {
+                                MainTab.LIBRARY -> LibraryScreen(
+                                    tracks = filteredTracks,
+                                    albumGroups = albumGroups,
+                                    artistGroups = artistGroups,
+                                    tracksWithLyrics = tracksWithLyrics,
+                                    currentTrack = currentTrack,
+                                    isPlaying = isPlaying,
+                                    isScanning = isScanning,
+                                    hasAudioPermission = hasAudioPermission,
+                                    selectedFilter = libraryFilter,
+                                    searchQuery = searchQuery,
+                                    themeMode = themeMode,
+                                    bottomContentPadding = bottomSpacer,
+                                    onCycleThemeMode = viewModel::cycleThemeMode,
+                                    onSelectFilter = viewModel::setLibraryFilter,
+                                    onSearchQueryChange = viewModel::setSearchQuery,
+                                    onRequestAudioPermission = {
                                         audioPermissionLauncher.launch(audioPermission)
-                                    }
-                                },
-                                onShuffleAll = viewModel::shuffleAllTracks,
-                                onPlayTrackList = viewModel::playTrackList,
-                                onPlayNext = viewModel::playNext,
-                                onAddToQueue = viewModel::addToQueue,
-                                onAddToPlaylist = { playlistTargetTrack = it },
-                                onSearchOrEditLyrics = { track ->
-                                    viewModel.openLyricsSearch(track)
-                                },
-                                onRemoveImportedTrack = viewModel::removeImportedTrack,
-                            )
+                                    },
+                                    onImportAudioFiles = {
+                                        audioFilesPicker.launch(arrayOf("audio/*"))
+                                    },
+                                    onRescanLibrary = {
+                                        if (hasAudioPermission) {
+                                            viewModel.scanLibrary()
+                                        } else {
+                                            audioPermissionLauncher.launch(audioPermission)
+                                        }
+                                    },
+                                    onShuffleAll = viewModel::shuffleAllTracks,
+                                    onPlayTrackList = viewModel::playTrackList,
+                                    onPlayNext = viewModel::playNext,
+                                    onAddToQueue = viewModel::addToQueue,
+                                    onAddToPlaylist = { playlistTargetTrack = it },
+                                    onSearchLyrics = viewModel::openLyricsSearch,
+                                    onEditLyrics = viewModel::openLyricsEditor,
+                                    onRemoveImportedTrack = viewModel::removeImportedTrack,
+                                )
 
-                            MainTab.PLAYLISTS -> PlaylistsScreen(
-                                playlists = playlists,
-                                selectedPlaylistId = selectedPlaylistId,
-                                selectedPlaylistTracks = selectedPlaylistTracks,
-                                allTracks = allTracks,
-                                currentTrack = currentTrack,
-                                bottomContentPadding = bottomSpacer,
-                                onOpenPlaylist = viewModel::openPlaylist,
-                                onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
-                                onRenamePlaylist = viewModel::renamePlaylist,
-                                onDeletePlaylist = viewModel::deletePlaylist,
-                                onPlayTrackList = viewModel::playTrackList,
-                                onShuffleTracks = viewModel::shuffleAllTracks,
-                                onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
-                            )
+                                MainTab.PLAYLISTS -> PlaylistsScreen(
+                                    playlists = playlists,
+                                    selectedPlaylistId = selectedPlaylistId,
+                                    selectedPlaylistTracks = selectedPlaylistTracks,
+                                    allTracks = allTracks,
+                                    currentTrack = currentTrack,
+                                    bottomContentPadding = bottomSpacer,
+                                    onOpenPlaylist = viewModel::openPlaylist,
+                                    onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
+                                    onRenamePlaylist = viewModel::renamePlaylist,
+                                    onDeletePlaylist = viewModel::deletePlaylist,
+                                    onPlayTrackList = viewModel::playTrackList,
+                                    onShuffleTracks = viewModel::shuffleAllTracks,
+                                    onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
+                                )
+                            }
                         }
 
                         if (useNavigationRail && currentTrack != null && !isPlayerExpanded) {
@@ -370,7 +429,7 @@ fun LirikPlayRoot(
                                 MiniPlayerBar(
                                     track = currentTrack!!,
                                     isPlaying = isPlaying,
-                                    positionMs = currentPositionMs,
+                                    positionFlow = viewModel.currentPositionMs,
                                     durationMs = durationMs,
                                     lyricsUiState = lyricsUiState,
                                     activeLyricIndex = activeLyricIndex,
@@ -387,21 +446,24 @@ fun LirikPlayRoot(
             // Full-screen Now Playing & Real-Time Lyrics overlay
             AnimatedVisibility(
                 visible = isPlayerExpanded && currentTrack != null,
-                enter = slideInVertically(initialOffsetY = { it }),
-                exit = slideOutVertically(targetOffsetY = { it }),
+                enter = slideInVertically(sheetSpringSpec) { it } + fadeIn(),
+                exit = slideOutVertically(sheetSpringSpec) { it } + fadeOut(),
             ) {
                 currentTrack?.let { activeTrack ->
                     NowPlayingSheet(
                         track = activeTrack,
                         isPlaying = isPlaying,
-                        positionMs = currentPositionMs,
+                        positionFlow = viewModel.currentPositionMs,
                         durationMs = durationMs,
                         shuffleEnabled = shuffleEnabled,
                         repeatMode = repeatMode,
                         sleepTimerState = sleepTimerState,
+                        equalizerActive = equalizerSettings.enabled,
+                        themeMode = themeMode,
                         lyricsUiState = lyricsUiState,
                         activeLyricIndex = activeLyricIndex,
                         onCollapse = { viewModel.setPlayerExpanded(false) },
+                        onCycleThemeMode = viewModel::cycleThemeMode,
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onSkipNext = viewModel::skipToNext,
                         onSkipPrevious = viewModel::skipToPrevious,
@@ -413,6 +475,7 @@ fun LirikPlayRoot(
                         onOpenAddToPlaylist = { playlistTargetTrack = activeTrack },
                         onOpenLyricsSearch = { viewModel.openLyricsSearch(activeTrack) },
                         onOpenLyricsEditor = { viewModel.openLyricsEditor(activeTrack) },
+                        onOpenEqualizer = { showEqualizerSheet = true },
                         onImportLrcFile = {
                             lrcImportTargetTrack = activeTrack
                             lrcFilePicker.launch(arrayOf("*/*"))
@@ -426,14 +489,14 @@ fun LirikPlayRoot(
             val editorTrack = editLyricsTrack
             AnimatedVisibility(
                 visible = editorTrack != null,
-                enter = slideInVertically(initialOffsetY = { it }),
-                exit = slideOutVertically(targetOffsetY = { it }),
+                enter = slideInVertically(sheetSpringSpec) { it } + fadeIn(),
+                exit = slideOutVertically(sheetSpringSpec) { it } + fadeOut(),
             ) {
                 if (editorTrack != null) {
                     LyricsEditorSheet(
                         track = editorTrack,
                         lyricsUiState = lyricsUiState,
-                        currentPositionMs = currentPositionMs,
+                        positionFlow = viewModel.currentPositionMs,
                         isPlaying = isPlaying,
                         onTogglePlayPause = viewModel::togglePlayPause,
                         onSeekTo = viewModel::seekTo,
@@ -443,6 +506,21 @@ fun LirikPlayRoot(
                         onDismiss = viewModel::dismissLyricsEditor,
                     )
                 }
+            }
+
+            // Equalizer Bottom Sheet
+            if (showEqualizerSheet) {
+                EqualizerSheet(
+                    settings = equalizerSettings,
+                    hardwareInfo = equalizerHardwareInfo,
+                    onToggleEnabled = viewModel::toggleEqualizerEnabled,
+                    onSelectPreset = viewModel::selectEqualizerPreset,
+                    onBandLevelChange = viewModel::updateEqualizerBand,
+                    onBassBoostChange = viewModel::updateBassBoost,
+                    onVirtualizerChange = viewModel::updateVirtualizer,
+                    onReset = viewModel::resetEqualizer,
+                    onDismiss = { showEqualizerSheet = false },
+                )
             }
 
             // Queue Bottom Sheet
@@ -480,12 +558,21 @@ fun LirikPlayRoot(
                     onDismiss = viewModel::dismissLyricsSearch,
                     onSearch = { q -> viewModel.searchOnlineLyrics(q) },
                     onSelectCandidate = { candidate ->
-                        viewModel.applyOnlineCandidate(searchTarget, candidate)
+                        viewModel.requestApplyOnlineCandidate(searchTarget, candidate)
                     },
                     onImportLocalLrc = {
                         lrcImportTargetTrack = searchTarget
                         lrcFilePicker.launch(arrayOf("*/*"))
                     },
+                )
+            }
+
+            // Local Lyrics Overwrite Confirmation Dialog
+            pendingLyricsOverwrite?.let { pending ->
+                LyricsOverwriteConfirmDialog(
+                    pending = pending,
+                    onConfirmOverwrite = viewModel::confirmPendingLyricsOverwrite,
+                    onKeepLocal = viewModel::dismissPendingLyricsOverwrite,
                 )
             }
 

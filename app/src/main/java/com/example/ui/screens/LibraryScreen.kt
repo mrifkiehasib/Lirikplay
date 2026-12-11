@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,10 +32,14 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -44,7 +52,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -65,12 +72,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.ThemeMode
 import com.example.lyrics.LrcParser
 import com.example.model.LibraryFilter
 import com.example.model.Track
@@ -79,14 +89,7 @@ import com.example.ui.AlbumGroup
 import com.example.ui.ArtistGroup
 import com.example.ui.components.TrackArtwork
 import com.example.ui.theme.LocalAdaptivePalette
-import com.example.ui.theme.ObsidianBorder
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceElevated
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     tracks: List<Track>,
@@ -99,7 +102,9 @@ fun LibraryScreen(
     hasAudioPermission: Boolean,
     selectedFilter: LibraryFilter,
     searchQuery: String,
-    bottomContentPadding: androidx.compose.ui.unit.Dp,
+    themeMode: ThemeMode,
+    bottomContentPadding: Dp,
+    onCycleThemeMode: () -> Unit,
     onSelectFilter: (LibraryFilter) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onRequestAudioPermission: () -> Unit,
@@ -110,7 +115,8 @@ fun LibraryScreen(
     onPlayNext: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
-    onSearchOrEditLyrics: (Track) -> Unit,
+    onSearchLyrics: (Track) -> Unit,
+    onEditLyrics: (Track) -> Unit,
     onRemoveImportedTrack: (Track) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -131,17 +137,17 @@ fun LibraryScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        adaptive.ambientTop.copy(alpha = 0.55f),
+                        adaptive.ambientTop.copy(alpha = 0.65f),
                         MaterialTheme.colorScheme.background,
                     ),
                 ),
             ),
     ) {
-        // Header
+        // Header with Quick Theme Toggle
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+                .padding(start = 20.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -149,15 +155,20 @@ fun LibraryScreen(
                 Text(
                     text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.headlineMedium,
-                    color = TextPrimary,
+                    color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
                     text = "${tracks.size} lagu offline siap diputar",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                ThemeToggleButton(
+                    themeMode = themeMode,
+                    onClick = onCycleThemeMode,
+                    testTag = "library_theme_toggle",
+                )
                 IconButton(
                     onClick = onImportAudioFiles,
                     modifier = Modifier
@@ -179,7 +190,7 @@ fun LibraryScreen(
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = stringResource(R.string.rescan_library),
-                        tint = TextPrimary,
+                        tint = MaterialTheme.colorScheme.onBackground,
                     )
                 }
             }
@@ -191,7 +202,7 @@ fun LibraryScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
                 color = adaptive.accent,
-                trackColor = ObsidianSurfaceElevated,
+                trackColor = MaterialTheme.colorScheme.surfaceContainer,
             )
             Spacer(modifier = Modifier.height(6.dp))
         }
@@ -217,21 +228,21 @@ fun LibraryScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Kembali",
-                        tint = TextPrimary,
+                        tint = MaterialTheme.colorScheme.onBackground,
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = activeDrillTitle,
                         style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary,
+                        color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "${activeDrillTracks.size} lagu",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Button(
@@ -259,7 +270,8 @@ fun LibraryScreen(
                         onPlayNext = { onPlayNext(track) },
                         onAddToQueue = { onAddToQueue(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
-                        onSearchOrEditLyrics = { onSearchOrEditLyrics(track) },
+                        onSearchLyrics = { onSearchLyrics(track) },
+                        onEditLyrics = { onEditLyrics(track) },
                         onRemoveImported = if (track.source == TrackSource.MANUAL_SAF) {
                             { onRemoveImportedTrack(track) }
                         } else null,
@@ -276,28 +288,32 @@ fun LibraryScreen(
             placeholder = {
                 Text(
                     text = stringResource(R.string.search_tracks_hint),
-                    color = TextMuted,
+                    color = adaptive.mutedText,
                 )
             },
             leadingIcon = {
-                Icon(Icons.Rounded.Search, contentDescription = null, tint = TextSecondary)
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { onSearchQueryChange("") }) {
-                        Icon(Icons.Rounded.Clear, contentDescription = "Hapus pencarian", tint = TextSecondary)
+                        Icon(
+                            Icons.Rounded.Clear,
+                            contentDescription = "Hapus pencarian",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = ObsidianSurface,
-                unfocusedContainerColor = ObsidianSurface,
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                 focusedBorderColor = adaptive.accent,
-                unfocusedBorderColor = ObsidianBorder,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -320,7 +336,7 @@ fun LibraryScreen(
                         Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = adaptive.accent.copy(alpha = 0.22f),
+                        selectedContainerColor = adaptive.accent.copy(alpha = 0.20f),
                         selectedLabelColor = adaptive.accent,
                         selectedLeadingIconColor = adaptive.accent,
                     ),
@@ -335,7 +351,7 @@ fun LibraryScreen(
                         Icon(Icons.Rounded.Album, contentDescription = null, modifier = Modifier.size(16.dp))
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = adaptive.accent.copy(alpha = 0.22f),
+                        selectedContainerColor = adaptive.accent.copy(alpha = 0.20f),
                         selectedLabelColor = adaptive.accent,
                         selectedLeadingIconColor = adaptive.accent,
                     ),
@@ -350,7 +366,7 @@ fun LibraryScreen(
                         Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(16.dp))
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = adaptive.accent.copy(alpha = 0.22f),
+                        selectedContainerColor = adaptive.accent.copy(alpha = 0.20f),
                         selectedLabelColor = adaptive.accent,
                         selectedLeadingIconColor = adaptive.accent,
                     ),
@@ -393,20 +409,20 @@ fun LibraryScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(18.dp),
-                color = ObsidianSurfaceElevated,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, adaptive.accent.copy(alpha = 0.35f)),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
                         text = "Pindai Musik Otomatis",
                         style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Berikan izin audio untuk memindai seluruh lagu MP3/FLAC di perangkat, atau tambahkan file secara manual.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -419,7 +435,7 @@ fun LibraryScreen(
                         }
                         OutlinedButton(
                             onClick = onImportAudioFiles,
-                            border = BorderStroke(1.dp, ObsidianBorder),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -457,13 +473,13 @@ fun LibraryScreen(
                     Text(
                         text = if (searchQuery.isNotEmpty()) "Lagu tidak ditemukan" else "Belum ada lagu di pustaka",
                         style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary,
+                        color = MaterialTheme.colorScheme.onBackground,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "Tambahkan file audio MP3/FLAC/M4A dari folder perangkat atau pindai ulang library.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
@@ -480,140 +496,180 @@ fun LibraryScreen(
             return
         }
 
-        when (selectedFilter) {
-            LibraryFilter.SONGS -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp),
-                ) {
-                    itemsIndexed(tracks, key = { _, t -> t.trackKey }) { index, track ->
-                        TrackListRow(
-                            track = track,
-                            isActive = currentTrack?.trackKey == track.trackKey,
-                            isPlaying = isPlaying && currentTrack?.trackKey == track.trackKey,
-                            hasCachedLyrics = tracksWithLyrics.contains(track.trackKey),
-                            onClick = { onPlayTrackList(tracks, index) },
-                            onPlayNext = { onPlayNext(track) },
-                            onAddToQueue = { onAddToQueue(track) },
-                            onAddToPlaylist = { onAddToPlaylist(track) },
-                            onSearchOrEditLyrics = { onSearchOrEditLyrics(track) },
-                            onRemoveImported = if (track.source == TrackSource.MANUAL_SAF) {
-                                { onRemoveImportedTrack(track) }
-                            } else null,
-                        )
-                    }
-                }
-            }
-
-            LibraryFilter.ALBUMS -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        bottom = bottomContentPadding + 16.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(albumGroups, key = { it.name }) { album ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { selectedAlbum = album },
-                            color = ObsidianSurface,
-                            border = BorderStroke(1.dp, ObsidianBorder),
-                            shape = RoundedCornerShape(16.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                TrackArtwork(
-                                    track = album.coverTrack,
-                                    contentDescription = album.name,
-                                    modifier = Modifier.size(56.dp),
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = album.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${album.artist} • ${album.tracks.size} lagu",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+        AnimatedContent(
+            targetState = selectedFilter,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "libraryFilterTransition",
+            modifier = Modifier.fillMaxSize(),
+        ) { filter ->
+            when (filter) {
+                LibraryFilter.SONGS -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = bottomContentPadding + 16.dp),
+                    ) {
+                        itemsIndexed(tracks, key = { _, t -> t.trackKey }) { index, track ->
+                            TrackListRow(
+                                track = track,
+                                isActive = currentTrack?.trackKey == track.trackKey,
+                                isPlaying = isPlaying && currentTrack?.trackKey == track.trackKey,
+                                hasCachedLyrics = tracksWithLyrics.contains(track.trackKey),
+                                onClick = { onPlayTrackList(tracks, index) },
+                                onPlayNext = { onPlayNext(track) },
+                                onAddToQueue = { onAddToQueue(track) },
+                                onAddToPlaylist = { onAddToPlaylist(track) },
+                                onSearchLyrics = { onSearchLyrics(track) },
+                                onEditLyrics = { onEditLyrics(track) },
+                                onRemoveImported = if (track.source == TrackSource.MANUAL_SAF) {
+                                    { onRemoveImportedTrack(track) }
+                                } else null,
+                            )
                         }
                     }
                 }
-            }
 
-            LibraryFilter.ARTISTS -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        bottom = bottomContentPadding + 16.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(artistGroups, key = { it.name }) { artist ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { selectedArtist = artist },
-                            color = ObsidianSurface,
-                            border = BorderStroke(1.dp, ObsidianBorder),
-                            shape = RoundedCornerShape(16.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                LibraryFilter.ALBUMS -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            bottom = bottomContentPadding + 16.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(albumGroups, key = { it.name }) { album ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { selectedAlbum = album },
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                shape = RoundedCornerShape(16.dp),
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = adaptive.accent.copy(alpha = 0.18f),
-                                    modifier = Modifier.size(46.dp),
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            Icons.Rounded.Person,
-                                            contentDescription = null,
-                                            tint = adaptive.accent,
+                                    TrackArtwork(
+                                        track = album.coverTrack,
+                                        contentDescription = album.name,
+                                        modifier = Modifier.size(56.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = album.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${album.artist} • ${album.tracks.size} lagu",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = artist.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${artist.tracks.size} lagu offline",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = TextSecondary,
-                                    )
+                            }
+                        }
+                    }
+                }
+
+                LibraryFilter.ARTISTS -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            bottom = bottomContentPadding + 16.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(artistGroups, key = { it.name }) { artist ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { selectedArtist = artist },
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                shape = RoundedCornerShape(16.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = adaptive.accent.copy(alpha = 0.16f),
+                                        modifier = Modifier.size(46.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Rounded.Person,
+                                                contentDescription = null,
+                                                tint = adaptive.accent,
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = artist.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${artist.tracks.size} lagu offline",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun ThemeToggleButton(
+    themeMode: ThemeMode,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val icon = when (themeMode) {
+        ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+        ThemeMode.DARK -> Icons.Rounded.DarkMode
+        ThemeMode.LIGHT -> Icons.Rounded.LightMode
+    }
+    IconButton(
+        onClick = onClick,
+        modifier = modifier
+            .size(48.dp)
+            .testTag(testTag),
+    ) {
+        AnimatedContent(
+            targetState = icon,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "themeIconTransition",
+        ) { targetIcon ->
+            Icon(
+                imageVector = targetIcon,
+                contentDescription = "Ganti tema (${themeMode.label})",
+                tint = MaterialTheme.colorScheme.onBackground,
+            )
         }
     }
 }
@@ -628,7 +684,8 @@ fun TrackListRow(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
-    onSearchOrEditLyrics: () -> Unit,
+    onSearchLyrics: () -> Unit,
+    onEditLyrics: () -> Unit,
     onRemoveImported: (() -> Unit)? = null,
 ) {
     val adaptive = LocalAdaptivePalette.current
@@ -641,7 +698,7 @@ fun TrackListRow(
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .testTag("track_row_${track.id}"),
-        color = if (isActive) adaptive.accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.background.copy(alpha = 0f),
+        color = if (isActive) adaptive.accent.copy(alpha = 0.14f) else Color.Transparent,
         shape = RoundedCornerShape(14.dp),
     ) {
         Row(
@@ -659,7 +716,7 @@ fun TrackListRow(
                 )
                 if (isPlaying) {
                     Surface(
-                        color = ObsidianSurface.copy(alpha = 0.78f),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.size(50.dp),
                     ) {
@@ -679,7 +736,7 @@ fun TrackListRow(
                     text = track.title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (isActive) adaptive.accent else TextPrimary,
+                    color = if (isActive) adaptive.accent else MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -690,7 +747,7 @@ fun TrackListRow(
                 ) {
                     if (hasCachedLyrics) {
                         Surface(
-                            color = adaptive.accent.copy(alpha = 0.18f),
+                            color = adaptive.accent.copy(alpha = 0.16f),
                             shape = RoundedCornerShape(4.dp),
                         ) {
                             Text(
@@ -704,7 +761,7 @@ fun TrackListRow(
                     Text(
                         text = "${track.artist} • ${LrcParser.formatDuration(track.durationMs)}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -714,49 +771,59 @@ fun TrackListRow(
             Box {
                 IconButton(
                     onClick = { menuExpanded = true },
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("track_menu_${track.id}"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
                         contentDescription = "Opsi lagu",
-                        tint = TextSecondary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    containerColor = ObsidianSurfaceElevated,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Putar Berikutnya", color = TextPrimary) },
-                        leadingIcon = { Icon(Icons.Rounded.QueuePlayNext, null, tint = TextPrimary) },
+                        text = { Text("Putar Berikutnya", color = MaterialTheme.colorScheme.onSurface) },
+                        leadingIcon = { Icon(Icons.Rounded.QueuePlayNext, null, tint = MaterialTheme.colorScheme.onSurface) },
                         onClick = {
                             menuExpanded = false
                             onPlayNext()
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Tambah ke Antrean", color = TextPrimary) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = TextPrimary) },
+                        text = { Text("Tambah ke Antrean", color = MaterialTheme.colorScheme.onSurface) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = MaterialTheme.colorScheme.onSurface) },
                         onClick = {
                             menuExpanded = false
-                            onAddToQueue( )
+                            onAddToQueue()
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Tambah ke Daftar Putar", color = TextPrimary) },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, tint = TextPrimary) },
+                        text = { Text("Tambah ke Daftar Putar", color = MaterialTheme.colorScheme.onSurface) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null, tint = MaterialTheme.colorScheme.onSurface) },
                         onClick = {
                             menuExpanded = false
                             onAddToPlaylist()
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Cari / Edit Lirik", color = adaptive.accent) },
+                        text = { Text("Cari Lirik Online", color = adaptive.accent) },
                         leadingIcon = { Icon(Icons.Rounded.Lyrics, null, tint = adaptive.accent) },
                         onClick = {
                             menuExpanded = false
-                            onSearchOrEditLyrics()
+                            onSearchLyrics()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Edit Lirik & Waktu", color = MaterialTheme.colorScheme.onSurface) },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = MaterialTheme.colorScheme.onSurface) },
+                        onClick = {
+                            menuExpanded = false
+                            onEditLyrics()
                         },
                     )
                     if (onRemoveImported != null) {

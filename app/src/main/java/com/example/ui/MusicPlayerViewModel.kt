@@ -5,18 +5,25 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.LirikPlayApp
+import com.example.data.local.EqualizerPreset
+import com.example.data.local.EqualizerSettings
+import com.example.data.local.ThemeMode
 import com.example.lyrics.LrcParser
 import com.example.model.LibraryFilter
 import com.example.model.LyricsUiState
 import com.example.model.MainTab
 import com.example.model.OnlineLyricCandidate
+import com.example.model.PendingLyricsOverwrite
 import com.example.model.PlaylistSummary
 import com.example.model.RepeatMode
 import com.example.model.SleepTimerState
 import com.example.model.Track
 import com.example.player.AlbumArtHelper
+import com.example.player.EqualizerHardwareInfo
 import com.example.ui.theme.AdaptivePalette
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -25,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -50,9 +58,19 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private val musicRepository = app.musicRepository
     private val lyricsRepository = app.lyricsRepository
     private val playbackController = app.playbackController
+    private val prefsStore = app.userPreferencesStore
+    private val equalizerManager = app.equalizerManager
 
     private val mediaStoreTracks = MutableStateFlow<List<Track>>(emptyList())
     private val importedTracks = musicRepository.observeImportedTracks()
+
+    val themeMode: StateFlow<ThemeMode> = prefsStore.themeMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.SYSTEM)
+
+    val equalizerHardwareInfo: StateFlow<EqualizerHardwareInfo> = equalizerManager.hardwareInfo
+
+    private val _equalizerSettings = MutableStateFlow(EqualizerSettings())
+    val equalizerSettings: StateFlow<EqualizerSettings> = _equalizerSettings.asStateFlow()
 
     val allTracks: StateFlow<List<Track>> = combine(mediaStoreTracks, importedTracks) { ms, imp ->
         val seen = HashSet<String>(ms.size + imp.size)
@@ -83,7 +101,11 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private val _hasAudioPermission = MutableStateFlow(false)
     val hasAudioPermission: StateFlow<Boolean> = _hasAudioPermission.asStateFlow()
 
-    val filteredTracks: StateFlow<List<Track>> = combine(allTracks, _searchQuery) { tracks, query ->
+    @OptIn(FlowPreview::class)
+    val filteredTracks: StateFlow<List<Track>> = combine(
+        allTracks,
+        _searchQuery.debounce(120L),
+    ) { tracks, query ->
         val q = query.trim().lowercase()
         if (q.isEmpty()) {
             tracks
@@ -130,7 +152,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Playback State
+    // Playback State (high-frequency position isolated for targeted recomposition)
     val currentTrack: StateFlow<Track?> = playbackController.currentTrack
     val queue: StateFlow<List<Track>> = playbackController.queue
     val currentQueueIndex: StateFlow<Int> = playbackController.currentIndex
@@ -159,7 +181,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             positionMs = pos,
             offsetMs = available.lyrics.offsetMs,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), -1)
+    }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), -1)
 
     // Sheet / Modal State
     private val _isPlayerExpanded = MutableStateFlow(false)
@@ -170,6 +193,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _showLyricsEditorForTrack = MutableStateFlow<Track?>(null)
     val showLyricsEditorForTrack: StateFlow<Track?> = _showLyricsEditorForTrack.asStateFlow()
+
+    private val _pendingLyricsOverwrite = MutableStateFlow<PendingLyricsOverwrite?>(null)
+    val pendingLyricsOverwrite: StateFlow<PendingLyricsOverwrite?> = _pendingLyricsOverwrite.asStateFlow()
 
     // Online Manual Search State
     private val _onlineSearchResults = MutableStateFlow<List<OnlineLyricCandidate>>(emptyList())
@@ -186,8 +212,16 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     private var lyricsResolveJob: Job? = null
     private var paletteJob: Job? = null
+    private var eqPersistJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            prefsStore.equalizerSettings.collect { saved ->
+                _equalizerSettings.value = saved
+                equalizerManager.applySettings(saved)
+            }
+        }
+
         viewModelScope.launch {
             allTracks.collect { tracks ->
                 playbackController.registerTracks(tracks)
@@ -208,6 +242,91 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                         extractPaletteFor(track)
                     }
                 }
+        }
+    }
+
+    // Theme switching
+    fun cycleThemeMode() {
+        val next = themeMode.value.next()
+        viewModelScope.launch {
+            prefsStore.setThemeMode(next)
+            _snackbarEvents.emit("Tema: ${next.label}")
+        }
+    }
+
+    // Equalizer actions
+    fun toggleEqualizerEnabled(enabled: Boolean) {
+        updateEqualizer(_equalizerSettings.value.copy(enabled = enabled), immediatePersist = true)
+    }
+
+    fun selectEqualizerPreset(preset: EqualizerPreset) {
+        val updated = if (preset == EqualizerPreset.CUSTOM) {
+            _equalizerSettings.value.copy(enabled = true, preset = preset)
+        } else {
+            _equalizerSettings.value.copy(
+                enabled = true,
+                preset = preset,
+                bandLevelsMb = preset.bandOffsetsMb,
+            )
+        }
+        updateEqualizer(updated, immediatePersist = true)
+    }
+
+    fun updateEqualizerBand(bandIndex: Int, levelMb: Int) {
+        val current = _equalizerSettings.value
+        val bands = current.bandLevelsMb.toMutableList()
+        while (bands.size <= bandIndex) bands.add(0)
+        bands[bandIndex] = levelMb
+        updateEqualizer(
+            current.copy(
+                enabled = true,
+                preset = EqualizerPreset.CUSTOM,
+                bandLevelsMb = bands,
+            ),
+            immediatePersist = false,
+        )
+    }
+
+    fun updateBassBoost(strength: Int) {
+        updateEqualizer(
+            _equalizerSettings.value.copy(
+                enabled = true,
+                bassBoostStrength = strength.coerceIn(0, 1000),
+            ),
+            immediatePersist = false,
+        )
+    }
+
+    fun updateVirtualizer(strength: Int) {
+        updateEqualizer(
+            _equalizerSettings.value.copy(
+                enabled = true,
+                virtualizerStrength = strength.coerceIn(0, 1000),
+            ),
+            immediatePersist = false,
+        )
+    }
+
+    fun resetEqualizer() {
+        updateEqualizer(
+            EqualizerSettings(
+                enabled = _equalizerSettings.value.enabled,
+                preset = EqualizerPreset.FLAT,
+                bandLevelsMb = EqualizerPreset.FLAT.bandOffsetsMb,
+                bassBoostStrength = 0,
+                virtualizerStrength = 0,
+            ),
+            immediatePersist = true,
+        )
+    }
+
+    private fun updateEqualizer(newSettings: EqualizerSettings, immediatePersist: Boolean) {
+        _equalizerSettings.value = newSettings
+        equalizerManager.applySettings(newSettings)
+        eqPersistJob?.cancel()
+        eqPersistJob = viewModelScope.launch {
+            if (!immediatePersist) delay(250L)
+            prefsStore.saveEqualizerSettings(newSettings)
         }
     }
 
@@ -262,6 +381,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setPlayerExpanded(expanded: Boolean) {
         _isPlayerExpanded.value = expanded
+        playbackController.setHighPrecisionTicker(expanded)
     }
 
     // Playback Actions
@@ -273,7 +393,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         if (tracks.isEmpty()) return
         val shuffled = tracks.shuffled()
         playbackController.playQueue(shuffled, 0)
-        _isPlayerExpanded.value = true
+        setPlayerExpanded(true)
     }
 
     fun playNext(track: Track) {
@@ -313,10 +433,26 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch { _snackbarEvents.emit("Timer tidur dibatalkan") }
     }
 
-    // Lyrics Resolution & Editing
+    // Lyrics Resolution, Overwrite Protection & Editing
     fun retryAutoLyrics(forceOnline: Boolean = true) {
         val track = currentTrack.value ?: return
-        resolveLyricsFor(track, forceOnlineRefresh = forceOnline)
+        if (!forceOnline) {
+            resolveLyricsFor(track, forceOnlineRefresh = false)
+            return
+        }
+        viewModelScope.launch {
+            val existingSource = lyricsRepository.getExistingLocalLyricsSource(track)
+            if (existingSource != null) {
+                _pendingLyricsOverwrite.value = PendingLyricsOverwrite(
+                    track = track,
+                    existingSource = existingSource,
+                    candidate = null,
+                    isRefreshOnline = true,
+                )
+            } else {
+                resolveLyricsFor(track, forceOnlineRefresh = true)
+            }
+        }
     }
 
     private fun resolveLyricsFor(track: Track, forceOnlineRefresh: Boolean) {
@@ -379,15 +515,48 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun applyOnlineCandidate(track: Track, candidate: OnlineLyricCandidate) {
+    fun requestApplyOnlineCandidate(track: Track, candidate: OnlineLyricCandidate) {
         viewModelScope.launch {
-            val resolved = lyricsRepository.applyOnlineCandidate(track, candidate)
-            if (currentTrack.value?.trackKey == track.trackKey) {
-                _lyricsUiState.value = resolved
+            val existingSource = lyricsRepository.getExistingLocalLyricsSource(track)
+            if (existingSource != null) {
+                _pendingLyricsOverwrite.value = PendingLyricsOverwrite(
+                    track = track,
+                    existingSource = existingSource,
+                    candidate = candidate,
+                    isRefreshOnline = false,
+                )
+            } else {
+                applyOnlineCandidateConfirmed(track, candidate)
             }
-            _showLyricsSearchForTrack.value = null
-            _snackbarEvents.emit("Lirik diterapkan & disimpan ke penyimpanan lokal")
         }
+    }
+
+    fun confirmPendingLyricsOverwrite() {
+        val pending = _pendingLyricsOverwrite.value ?: return
+        _pendingLyricsOverwrite.value = null
+        if (pending.isRefreshOnline) {
+            resolveLyricsFor(pending.track, forceOnlineRefresh = true)
+        } else if (pending.candidate != null) {
+            viewModelScope.launch {
+                applyOnlineCandidateConfirmed(pending.track, pending.candidate)
+            }
+        }
+    }
+
+    fun dismissPendingLyricsOverwrite() {
+        _pendingLyricsOverwrite.value = null
+        viewModelScope.launch {
+            _snackbarEvents.emit("Lirik lokal dipertahankan")
+        }
+    }
+
+    private suspend fun applyOnlineCandidateConfirmed(track: Track, candidate: OnlineLyricCandidate) {
+        val resolved = lyricsRepository.applyOnlineCandidate(track, candidate)
+        if (currentTrack.value?.trackKey == track.trackKey) {
+            _lyricsUiState.value = resolved
+        }
+        _showLyricsSearchForTrack.value = null
+        _snackbarEvents.emit("Lirik online disimpan & menggantikan lirik lokal")
     }
 
     fun importLrcFile(track: Track, lrcUri: Uri) {
@@ -411,15 +580,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun dismissLyricsEditor() {
         _showLyricsEditorForTrack.value = null
-    }
-
-    fun adjustLiveLyricsOffset(deltaMs: Long) {
-        val track = currentTrack.value ?: return
-        val currentAvailable = _lyricsUiState.value as? LyricsUiState.Available ?: return
-        val newOffset = (currentAvailable.lyrics.offsetMs + deltaMs).coerceIn(-30_000L, 30_000L)
-        viewModelScope.launch {
-            _lyricsUiState.value = lyricsRepository.updateLyricsOffset(track, newOffset)
-        }
     }
 
     fun saveEditedLyrics(track: Track, rawText: String, offsetMs: Long) {

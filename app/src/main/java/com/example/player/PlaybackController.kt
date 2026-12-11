@@ -33,6 +33,8 @@ class PlaybackController(private val context: Context) {
     private var connectJob: Job? = null
     private var positionTickerJob: Job? = null
     private var sleepTimerJob: Job? = null
+    @Volatile
+    private var highPrecisionTicker: Boolean = false
 
     private val knownTracks = mutableMapOf<String, Track>()
 
@@ -324,12 +326,16 @@ class PlaybackController(private val context: Context) {
         _sleepTimerState.value = SleepTimerState.Off
     }
 
+    fun setHighPrecisionTicker(enabled: Boolean) {
+        highPrecisionTicker = enabled
+    }
+
     private fun startPositionTicker() {
         positionTickerJob?.cancel()
         positionTickerJob = scope.launch {
             while (isActive) {
                 syncPositionNow()
-                delay(100L)
+                delay(if (highPrecisionTicker) 33L else 150L)
             }
         }
     }

@@ -42,11 +42,6 @@ import com.example.lyrics.LrcParser
 import com.example.model.Track
 import com.example.ui.components.TrackArtwork
 import com.example.ui.theme.LocalAdaptivePalette
-import com.example.ui.theme.ObsidianBorder
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceElevated
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,7 +60,7 @@ fun QueueSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = ObsidianSurfaceElevated,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
             modifier = Modifier
@@ -83,12 +78,12 @@ fun QueueSheet(
                     Text(
                         text = "Antrean Putar",
                         style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = "${queue.size} lagu dalam antrean",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 if (queue.size > currentIndex + 1) {
@@ -104,7 +99,7 @@ fun QueueSheet(
                 Text(
                     text = "Antrean masih kosong.",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(24.dp),
                 )
             } else {
@@ -120,10 +115,18 @@ fun QueueSheet(
                                 .clickable { onJumpToIndex(index) }
                                 .testTag("queue_item_$index"),
                             shape = RoundedCornerShape(14.dp),
-                            color = if (isCurrent) adaptive.accent.copy(alpha = 0.14f) else ObsidianSurface,
+                            color = if (isCurrent) {
+                                adaptive.accent.copy(alpha = 0.14f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
                             border = BorderStroke(
                                 1.dp,
-                                if (isCurrent) adaptive.accent.copy(alpha = 0.4f) else ObsidianBorder,
+                                if (isCurrent) {
+                                    adaptive.accent.copy(alpha = 0.4f)
+                                } else {
+                                    MaterialTheme.colorScheme.outline
+                                },
                             ),
                         ) {
                             Row(
@@ -154,7 +157,7 @@ fun QueueSheet(
                                             text = track.title,
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isCurrent) adaptive.accent else TextPrimary,
+                                            color = if (isCurrent) adaptive.accent else MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -162,7 +165,7 @@ fun QueueSheet(
                                     Text(
                                         text = "${track.artist} • ${LrcParser.formatDuration(track.durationMs)}",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = TextSecondary,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -171,24 +174,39 @@ fun QueueSheet(
                                 if (index > 0) {
                                     IconButton(
                                         onClick = { onMoveItem(index, index - 1) },
-                                        modifier = Modifier.size(38.dp),
+                                        modifier = Modifier.size(48.dp),
                                     ) {
-                                        Icon(Icons.Rounded.ArrowUpward, "Naikkan", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                        Icon(
+                                            Icons.Rounded.ArrowUpward,
+                                            contentDescription = "Naikkan",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                     }
                                 }
                                 if (index < queue.lastIndex) {
                                     IconButton(
                                         onClick = { onMoveItem(index, index + 1) },
-                                        modifier = Modifier.size(38.dp),
+                                        modifier = Modifier.size(48.dp),
                                     ) {
-                                        Icon(Icons.Rounded.ArrowDownward, "Turunkan", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                        Icon(
+                                            Icons.Rounded.ArrowDownward,
+                                            contentDescription = "Turunkan",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                     }
                                 }
                                 IconButton(
                                     onClick = { onRemoveItem(index) },
-                                    modifier = Modifier.size(38.dp),
+                                    modifier = Modifier.size(48.dp),
                                 ) {
-                                    Icon(Icons.Rounded.Close, "Hapus", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Hapus",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
                                 }
                             }
                         }

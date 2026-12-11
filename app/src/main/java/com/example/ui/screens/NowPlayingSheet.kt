@@ -6,6 +6,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,6 +16,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +56,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,37 +83,40 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.ThemeMode
 import com.example.lyrics.LrcParser
+import com.example.model.LyricLine
 import com.example.model.LyricsUiState
 import com.example.model.RepeatMode
 import com.example.model.SleepTimerState
 import com.example.model.Track
 import com.example.ui.components.TrackArtwork
 import com.example.ui.theme.LocalAdaptivePalette
-import com.example.ui.theme.ObsidianBorder
-import com.example.ui.theme.ObsidianSurfaceElevated
 import com.example.ui.theme.OutfitFontFamily
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun NowPlayingSheet(
     track: Track,
     isPlaying: Boolean,
-    positionMs: Long,
+    positionFlow: StateFlow<Long>,
     durationMs: Long,
     shuffleEnabled: Boolean,
     repeatMode: RepeatMode,
     sleepTimerState: SleepTimerState,
+    equalizerActive: Boolean,
+    themeMode: ThemeMode,
     lyricsUiState: LyricsUiState,
     activeLyricIndex: Int,
     onCollapse: () -> Unit,
+    onCycleThemeMode: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -119,6 +128,7 @@ fun NowPlayingSheet(
     onOpenAddToPlaylist: () -> Unit,
     onOpenLyricsSearch: () -> Unit,
     onOpenLyricsEditor: () -> Unit,
+    onOpenEqualizer: () -> Unit,
     onImportLrcFile: () -> Unit,
     onRetryAutoLyrics: () -> Unit,
 ) {
@@ -141,11 +151,11 @@ fun NowPlayingSheet(
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar
+            // Top bar with Theme Switcher
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -158,7 +168,7 @@ fun NowPlayingSheet(
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Tutup pemutar",
-                        tint = TextPrimary,
+                        tint = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.size(30.dp),
                     )
                 }
@@ -170,29 +180,36 @@ fun NowPlayingSheet(
                     Text(
                         text = "SEDANG DIPUTAR",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         letterSpacing = 1.2.sp,
                     )
                     Text(
                         text = track.album,
                         style = MaterialTheme.typography.labelLarge,
-                        color = TextPrimary,
+                        color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                IconButton(
-                    onClick = onOpenAddToPlaylist,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("player_add_playlist_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        contentDescription = "Tambah ke daftar putar",
-                        tint = TextPrimary,
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ThemeToggleButton(
+                        themeMode = themeMode,
+                        onClick = onCycleThemeMode,
+                        testTag = "player_theme_toggle",
                     )
+                    IconButton(
+                        onClick = onOpenAddToPlaylist,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("player_add_playlist_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = "Tambah ke daftar putar",
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
                 }
             }
 
@@ -219,21 +236,30 @@ fun NowPlayingSheet(
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            TrackArtwork(
-                                track = track,
-                                contentDescription = "Sampul ${track.title}",
-                                modifier = Modifier
-                                    .widthIn(max = 320.dp)
-                                    .fillMaxWidth(0.85f)
-                                    .aspectRatio(1f),
-                                shape = RoundedCornerShape(24.dp),
-                            )
+                            AnimatedContent(
+                                targetState = track,
+                                transitionSpec = {
+                                    fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
+                                        fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
+                                },
+                                label = "wideArtworkTransition",
+                            ) { current ->
+                                TrackArtwork(
+                                    track = current,
+                                    contentDescription = "Sampul ${current.title}",
+                                    modifier = Modifier
+                                        .widthIn(max = 320.dp)
+                                        .fillMaxWidth(0.85f)
+                                        .aspectRatio(1f),
+                                    shape = RoundedCornerShape(24.dp),
+                                )
+                            }
                             Spacer(modifier = Modifier.height(20.dp))
                             TrackTitleAndArtist(track = track, centered = true)
                             Spacer(modifier = Modifier.height(16.dp))
                             PlaybackControlsSection(
                                 isPlaying = isPlaying,
-                                positionMs = positionMs,
+                                positionFlow = positionFlow,
                                 durationMs = durationMs,
                                 shuffleEnabled = shuffleEnabled,
                                 repeatMode = repeatMode,
@@ -252,12 +278,13 @@ fun NowPlayingSheet(
                                 .fillMaxHeight()
                                 .padding(bottom = 12.dp),
                             shape = RoundedCornerShape(24.dp),
-                            color = Color.Black.copy(alpha = 0.24f),
-                            border = BorderStroke(1.dp, ObsidianBorder),
+                            color = adaptive.glassSurface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         ) {
                             LyricsPanel(
                                 lyricsUiState = lyricsUiState,
                                 activeLyricIndex = activeLyricIndex,
+                                positionFlow = positionFlow,
                                 onSeekToLine = onSeekTo,
                                 onOpenSearch = onOpenLyricsSearch,
                                 onOpenEditor = onOpenLyricsEditor,
@@ -273,7 +300,6 @@ fun NowPlayingSheet(
                             .fillMaxSize()
                             .padding(horizontal = 20.dp),
                     ) {
-                        // Segmented toggle: Sampul vs Lirik
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -282,8 +308,8 @@ fun NowPlayingSheet(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = Color.Black.copy(alpha = 0.28f),
-                                border = BorderStroke(1.dp, ObsidianBorder),
+                                color = adaptive.glassSurface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             ) {
                                 Row(modifier = Modifier.padding(4.dp)) {
                                     ModePill(
@@ -302,15 +328,19 @@ fun NowPlayingSheet(
                             }
                         }
 
-                        // Main switchable area
-                        Box(
+                        AnimatedContent(
+                            targetState = showFullLyricsMobile,
+                            transitionSpec = {
+                                fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
+                                    fadeOut(spring(stiffness = Spring.StiffnessMediumLow))
+                            },
+                            label = "playerVsLyricsMode",
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),
-                        ) {
-                            if (showFullLyricsMobile) {
+                        ) { lyricsMode ->
+                            if (lyricsMode) {
                                 Column(modifier = Modifier.fillMaxSize()) {
-                                    // Compact track header strip
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -328,14 +358,14 @@ fun NowPlayingSheet(
                                             Text(
                                                 text = track.title,
                                                 style = MaterialTheme.typography.titleMedium,
-                                                color = TextPrimary,
+                                                color = MaterialTheme.colorScheme.onBackground,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 text = track.artist,
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                color = TextSecondary,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -347,12 +377,13 @@ fun NowPlayingSheet(
                                             .weight(1f)
                                             .fillMaxWidth(),
                                         shape = RoundedCornerShape(22.dp),
-                                        color = Color.Black.copy(alpha = 0.24f),
-                                        border = BorderStroke(1.dp, ObsidianBorder),
+                                        color = adaptive.glassSurface,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                     ) {
                                         LyricsPanel(
                                             lyricsUiState = lyricsUiState,
                                             activeLyricIndex = activeLyricIndex,
+                                            positionFlow = positionFlow,
                                             onSeekToLine = onSeekTo,
                                             onOpenSearch = onOpenLyricsSearch,
                                             onOpenEditor = onOpenLyricsEditor,
@@ -367,21 +398,26 @@ fun NowPlayingSheet(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center,
                                 ) {
-                                    TrackArtwork(
-                                        track = track,
-                                        contentDescription = "Sampul ${track.title}",
-                                        modifier = Modifier
-                                            .weight(1f, fill = false)
-                                            .widthIn(max = 310.dp)
-                                            .fillMaxWidth(0.86f)
-                                            .aspectRatio(1f),
-                                        shape = RoundedCornerShape(24.dp),
-                                    )
+                                    AnimatedContent(
+                                        targetState = track,
+                                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                        label = "portraitArtworkTransition",
+                                    ) { current ->
+                                        TrackArtwork(
+                                            track = current,
+                                            contentDescription = "Sampul ${current.title}",
+                                            modifier = Modifier
+                                                .weight(1f, fill = false)
+                                                .widthIn(max = 310.dp)
+                                                .fillMaxWidth(0.86f)
+                                                .aspectRatio(1f),
+                                            shape = RoundedCornerShape(24.dp),
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.height(18.dp))
                                     TrackTitleAndArtist(track = track, centered = false)
                                     Spacer(modifier = Modifier.height(10.dp))
 
-                                    // Compact live lyric preview card
                                     val activeText = (lyricsUiState as? LyricsUiState.Available)?.let { avail ->
                                         if (avail.lyrics.isSynced && activeLyricIndex in avail.lyrics.lines.indices) {
                                             avail.lyrics.lines[activeLyricIndex].text
@@ -392,7 +428,7 @@ fun NowPlayingSheet(
                                             onClick = { showFullLyricsMobile = true },
                                             shape = RoundedCornerShape(14.dp),
                                             color = adaptive.accent.copy(alpha = 0.14f),
-                                            border = BorderStroke(1.dp, adaptive.accent.copy(alpha = 0.3f)),
+                                            border = BorderStroke(1.dp, adaptive.accent.copy(alpha = 0.30f)),
                                             modifier = Modifier.fillMaxWidth(),
                                         ) {
                                             Row(
@@ -409,7 +445,7 @@ fun NowPlayingSheet(
                                                 Text(
                                                     text = activeText,
                                                     style = MaterialTheme.typography.bodyMedium,
-                                                    color = TextPrimary,
+                                                    color = MaterialTheme.colorScheme.onBackground,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
@@ -423,7 +459,7 @@ fun NowPlayingSheet(
                         Spacer(modifier = Modifier.height(10.dp))
                         PlaybackControlsSection(
                             isPlaying = isPlaying,
-                            positionMs = positionMs,
+                            positionFlow = positionFlow,
                             durationMs = durationMs,
                             shuffleEnabled = shuffleEnabled,
                             repeatMode = repeatMode,
@@ -438,7 +474,7 @@ fun NowPlayingSheet(
                 }
             }
 
-            // Bottom utility bar: Queue, Sleep Timer, Cari Lirik, Edit Waktu
+            // Bottom utility bar: Antrean, Timer, Cari Lirik, Equalizer
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -473,11 +509,11 @@ fun NowPlayingSheet(
                     testTag = "player_search_lyrics_button",
                 )
                 UtilityActionButton(
-                    icon = Icons.Rounded.Edit,
-                    label = "Edit Lirik",
-                    active = false,
-                    onClick = onOpenLyricsEditor,
-                    testTag = "player_edit_lyrics_button",
+                    icon = Icons.Rounded.Tune,
+                    label = "Equalizer",
+                    active = equalizerActive,
+                    onClick = onOpenEqualizer,
+                    testTag = "player_equalizer_button",
                 )
             }
         }
@@ -501,7 +537,7 @@ private fun ModePill(
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else TextSecondary,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
     }
@@ -519,7 +555,7 @@ private fun TrackTitleAndArtist(
         Text(
             text = track.title,
             style = MaterialTheme.typography.headlineSmall,
-            color = TextPrimary,
+            color = MaterialTheme.colorScheme.onBackground,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = if (centered) TextAlign.Center else TextAlign.Start,
@@ -528,7 +564,7 @@ private fun TrackTitleAndArtist(
         Text(
             text = track.artist,
             style = MaterialTheme.typography.bodyLarge,
-            color = TextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = if (centered) TextAlign.Center else TextAlign.Start,
@@ -539,7 +575,7 @@ private fun TrackTitleAndArtist(
 @Composable
 private fun PlaybackControlsSection(
     isPlaying: Boolean,
-    positionMs: Long,
+    positionFlow: StateFlow<Long>,
     durationMs: Long,
     shuffleEnabled: Boolean,
     repeatMode: RepeatMode,
@@ -551,56 +587,13 @@ private fun PlaybackControlsSection(
     onCycleRepeat: () -> Unit,
 ) {
     val adaptive = LocalAdaptivePalette.current
-    var isDragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(0f) }
-
-    val safeDuration = durationMs.coerceAtLeast(1L)
-    val sliderValue = if (isDragging) {
-        dragFraction
-    } else {
-        (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-    }
-    val displayedPosition = if (isDragging) {
-        (dragFraction * safeDuration).toLong()
-    } else {
-        positionMs
-    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Slider(
-            value = sliderValue,
-            onValueChange = { fraction ->
-                isDragging = true
-                dragFraction = fraction
-            },
-            onValueChangeFinished = {
-                isDragging = false
-                onSeekTo((dragFraction * safeDuration).toLong())
-            },
-            colors = SliderDefaults.colors(
-                thumbColor = adaptive.accent,
-                activeTrackColor = adaptive.accent,
-                inactiveTrackColor = ObsidianBorder,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("player_seek_slider"),
+        SeekProgressBar(
+            positionFlow = positionFlow,
+            durationMs = durationMs,
+            onSeekTo = onSeekTo,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = LrcParser.formatDuration(displayedPosition),
-                style = MaterialTheme.typography.labelMedium,
-                color = TextSecondary,
-            )
-            Text(
-                text = LrcParser.formatDuration(durationMs),
-                style = MaterialTheme.typography.labelMedium,
-                color = TextSecondary,
-            )
-        }
 
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -618,7 +611,7 @@ private fun PlaybackControlsSection(
                 Icon(
                     imageVector = Icons.Rounded.Shuffle,
                     contentDescription = "Mode Acak",
-                    tint = if (shuffleEnabled) adaptive.accent else TextSecondary,
+                    tint = if (shuffleEnabled) adaptive.accent else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             IconButton(
@@ -630,7 +623,7 @@ private fun PlaybackControlsSection(
                 Icon(
                     imageVector = Icons.Rounded.SkipPrevious,
                     contentDescription = "Sebelumnya",
-                    tint = TextPrimary,
+                    tint = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.size(34.dp),
                 )
             }
@@ -663,7 +656,7 @@ private fun PlaybackControlsSection(
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = "Berikutnya",
-                    tint = TextPrimary,
+                    tint = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.size(34.dp),
                 )
             }
@@ -680,7 +673,7 @@ private fun PlaybackControlsSection(
                         Icons.Rounded.Repeat
                     },
                     contentDescription = "Mode Ulang",
-                    tint = if (repeatMode != RepeatMode.OFF) adaptive.accent else TextSecondary,
+                    tint = if (repeatMode != RepeatMode.OFF) adaptive.accent else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -688,9 +681,69 @@ private fun PlaybackControlsSection(
 }
 
 @Composable
+private fun SeekProgressBar(
+    positionFlow: StateFlow<Long>,
+    durationMs: Long,
+    onSeekTo: (Long) -> Unit,
+) {
+    val positionMs by positionFlow.collectAsStateWithLifecycle()
+    val adaptive = LocalAdaptivePalette.current
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+
+    val safeDuration = durationMs.coerceAtLeast(1L)
+    val sliderValue = if (isDragging) {
+        dragFraction
+    } else {
+        (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    }
+    val displayedPosition = if (isDragging) {
+        (dragFraction * safeDuration).toLong()
+    } else {
+        positionMs
+    }
+
+    Slider(
+        value = sliderValue,
+        onValueChange = { fraction ->
+            isDragging = true
+            dragFraction = fraction
+        },
+        onValueChangeFinished = {
+            isDragging = false
+            onSeekTo((dragFraction * safeDuration).toLong())
+        },
+        colors = SliderDefaults.colors(
+            thumbColor = adaptive.accent,
+            activeTrackColor = adaptive.accent,
+            inactiveTrackColor = MaterialTheme.colorScheme.outline,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("player_seek_slider"),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = LrcParser.formatDuration(displayedPosition),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = LrcParser.formatDuration(durationMs),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun LyricsPanel(
     lyricsUiState: LyricsUiState,
     activeLyricIndex: Int,
+    positionFlow: StateFlow<Long>,
     onSeekToLine: (Long) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenEditor: () -> Unit,
@@ -701,12 +754,14 @@ private fun LyricsPanel(
     val listState = rememberLazyListState()
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Source & quick action header
         val sourceText = when (lyricsUiState) {
             is LyricsUiState.Available -> buildString {
                 append(lyricsUiState.lyrics.source.displayLabel)
+                if (lyricsUiState.lyrics.hasWordSync) {
+                    append(" • Word-Sync")
+                }
                 if (lyricsUiState.lyrics.offsetMs != 0L) {
-                    append(" • Offset ${LrcParser.formatOffset(lyricsUiState.lyrics.offsetMs)}")
+                    append(" • ${LrcParser.formatOffset(lyricsUiState.lyrics.offsetMs)}")
                 }
             }
             is LyricsUiState.Loading -> lyricsUiState.statusText
@@ -716,10 +771,11 @@ private fun LyricsPanel(
             LyricsUiState.Idle -> "Menunggu lagu"
         }
 
+        // Header with Edit Lirik, Refresh Online, and Import .LRC
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -731,23 +787,48 @@ private fun LyricsPanel(
                     text = sourceText,
                     style = MaterialTheme.typography.labelSmall,
                     color = adaptive.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                IconButton(onClick = onRetryAuto, modifier = Modifier.size(40.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                IconButton(
+                    onClick = onOpenEditor,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("lyrics_header_edit_button"),
+                ) {
                     Icon(
-                        Icons.Rounded.CloudSync,
-                        contentDescription = "Segarkan lirik LRCLIB",
-                        tint = TextSecondary,
+                        Icons.Rounded.Edit,
+                        contentDescription = "Edit Lirik & Waktu",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
                 }
-                IconButton(onClick = onImportLrc, modifier = Modifier.size(40.dp)) {
+                IconButton(
+                    onClick = onRetryAuto,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("lyrics_header_refresh_button"),
+                ) {
+                    Icon(
+                        Icons.Rounded.CloudSync,
+                        contentDescription = "Segarkan lirik LRCLIB",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onImportLrc,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("lyrics_header_import_button"),
+                ) {
                     Icon(
                         Icons.Rounded.UploadFile,
                         contentDescription = "Impor file .lrc",
-                        tint = TextSecondary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -761,6 +842,7 @@ private fun LyricsPanel(
         ) {
             AnimatedContent(
                 targetState = lyricsUiState,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "lyricsContentState",
             ) { state ->
                 when (state) {
@@ -776,7 +858,7 @@ private fun LyricsPanel(
                                 Text(
                                     text = state.statusText,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = TextSecondary,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -840,11 +922,11 @@ private fun LyricsPanel(
                                         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                         label = "lyricLineScale",
                                     )
-                                    val textColor by animateColorAsState(
+                                    val baseColor by animateColorAsState(
                                         targetValue = when {
-                                            isCurrent -> TextPrimary
-                                            isPast -> TextMuted
-                                            else -> TextSecondary.copy(alpha = 0.72f)
+                                            isCurrent -> MaterialTheme.colorScheme.onBackground
+                                            isPast -> adaptive.mutedText
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                                         },
                                         label = "lyricLineColor",
                                     )
@@ -863,18 +945,33 @@ private fun LyricsPanel(
                                             )
                                             .padding(horizontal = 12.dp, vertical = 8.dp),
                                     ) {
-                                        Text(
-                                            text = line.text.ifBlank { "♪ ♪ ♪" },
-                                            fontFamily = OutfitFontFamily,
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = if (isCurrent) 22.sp else 18.sp,
-                                            lineHeight = if (isCurrent) 30.sp else 26.sp,
-                                            color = textColor,
-                                            modifier = Modifier.graphicsLayer {
-                                                scaleX = scale
-                                                scaleY = scale
-                                            },
-                                        )
+                                        if (isCurrent && line.isWordSynced) {
+                                            KaraokeWordLine(
+                                                line = line,
+                                                offsetMs = lyrics.offsetMs,
+                                                positionFlow = positionFlow,
+                                                activeAccent = adaptive.accent,
+                                                sungColor = MaterialTheme.colorScheme.onBackground,
+                                                unsungColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.50f),
+                                                modifier = Modifier.graphicsLayer {
+                                                    scaleX = scale
+                                                    scaleY = scale
+                                                },
+                                            )
+                                        } else {
+                                            Text(
+                                                text = line.text.ifBlank { "♪ ♪ ♪" },
+                                                fontFamily = OutfitFontFamily,
+                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                fontSize = if (isCurrent) 22.sp else 18.sp,
+                                                lineHeight = if (isCurrent) 30.sp else 26.sp,
+                                                color = baseColor,
+                                                modifier = Modifier.graphicsLayer {
+                                                    scaleX = scale
+                                                    scaleY = scale
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -888,13 +985,13 @@ private fun LyricsPanel(
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = ObsidianSurfaceElevated,
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
                                     modifier = Modifier.padding(bottom = 14.dp),
                                 ) {
                                     Text(
                                         text = "Lirik teks biasa (tanpa cap waktu). Gunakan Edit Lirik untuk menyinkronkan waktu.",
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = TextSecondary,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                     )
                                 }
@@ -904,13 +1001,74 @@ private fun LyricsPanel(
                                         fontSize = 18.sp,
                                         lineHeight = 28.sp,
                                     ),
-                                    color = TextPrimary,
+                                    color = MaterialTheme.colorScheme.onBackground,
                                 )
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KaraokeWordLine(
+    line: LyricLine,
+    offsetMs: Long,
+    positionFlow: StateFlow<Long>,
+    activeAccent: Color,
+    sungColor: Color,
+    unsungColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val positionMs by positionFlow.collectAsStateWithLifecycle()
+    val effectivePos = positionMs - offsetMs
+
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Start,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        line.words.forEach { token ->
+            val duration = (token.endMs - token.startMs).coerceAtLeast(1L)
+            val progress = ((effectivePos - token.startMs).toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+            val isActivelySweeping = progress in 0.01f..0.99f
+            val wordScale by animateFloatAsState(
+                targetValue = if (isActivelySweeping) 1.05f else 1.0f,
+                animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                label = "karaokeWordScale",
+            )
+
+            val wordBrush = when {
+                progress <= 0f -> Brush.horizontalGradient(listOf(unsungColor, unsungColor))
+                progress >= 1f -> Brush.horizontalGradient(listOf(sungColor, sungColor))
+                else -> {
+                    val softEdge = (progress + 0.12f).coerceAtMost(1f)
+                    Brush.horizontalGradient(
+                        0.0f to sungColor,
+                        progress to activeAccent,
+                        softEdge to unsungColor,
+                        1.0f to unsungColor,
+                    )
+                }
+            }
+
+            Text(
+                text = token.text,
+                style = TextStyle(
+                    fontFamily = OutfitFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 22.sp,
+                    lineHeight = 31.sp,
+                    brush = wordBrush,
+                ),
+                modifier = Modifier.graphicsLayer {
+                    scaleX = wordScale
+                    scaleY = wordScale
+                },
+            )
         }
     }
 }
@@ -941,14 +1099,14 @@ private fun LyricsFallbackView(
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
-            color = TextPrimary,
+            color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = subtitle,
             style = MaterialTheme.typography.bodyMedium,
-            color = TextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         Spacer(modifier = Modifier.height(18.dp))
@@ -964,13 +1122,13 @@ private fun LyricsFallbackView(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = onImportLrc,
-                border = BorderStroke(1.dp, ObsidianBorder),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             ) {
                 Text("Impor .LRC")
             }
             OutlinedButton(
                 onClick = onOpenEditor,
-                border = BorderStroke(1.dp, ObsidianBorder),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             ) {
                 Text("Tulis Manual")
             }
@@ -998,14 +1156,14 @@ private fun UtilityActionButton(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (active) adaptive.accent else TextSecondary,
+            tint = if (active) adaptive.accent else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(22.dp),
         )
         Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (active) adaptive.accent else TextSecondary,
+            color = if (active) adaptive.accent else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
