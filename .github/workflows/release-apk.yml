@@ -28,6 +28,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -78,23 +80,15 @@ jobs:
       - name: Build Release APK
         run: ./gradlew :app:assembleRelease
 
-      - name: Prepare named APK output
+      - name: Prepare named APK output and checksum
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk dist/LirikPlay-release.apk
+          sha256sum dist/LirikPlay-release.apk > dist/LirikPlay-release.apk.sha256
           ls -lh dist/LirikPlay-release.apk
 
-      - name: Upload APK workflow artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: LirikPlay-release-apk
-          path: dist/LirikPlay-release.apk
-          if-no-files-found: error
-
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release)
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Generate release changelog
+        id: changelog
         run: |
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
@@ -103,11 +97,83 @@ jobs:
           else
             TAG="v1.0.${{ github.run_number }}"
           fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          PREV_TAG=$(git tag --sort=-v:refname | grep -Fxv "$TAG" | head -n 1 || true)
+          APK_SIZE=$(du -h dist/LirikPlay-release.apk | cut -f1)
+          APK_SHA256=$(awk '{print $1}' dist/LirikPlay-release.apk.sha256)
+
+          {
+            echo "## LirikPlay $TAG"
+            echo ""
+            echo "### Informasi Build"
+            echo "- **File APK:** \`LirikPlay-release.apk\` ($APK_SIZE)"
+            echo "- **SHA-256:** \`$APK_SHA256\`"
+            echo ""
+
+            if [ -f CHANGELOG.md ]; then
+              TAG_VER="${TAG#v}"
+              SECTION=$(awk -v ver="$TAG_VER" '
+                index($0, "## [" ver "]") == 1 { found=1; next }
+                found && index($0, "## [") == 1 { exit }
+                found { print }
+              ' CHANGELOG.md)
+
+              if [ -z "$SECTION" ]; then
+                SECTION=$(awk '
+                  index($0, "## [Unreleased]") == 1 { found=1; next }
+                  found && index($0, "## [") == 1 { exit }
+                  found { print }
+                ' CHANGELOG.md)
+              fi
+
+              if [ -n "$(echo "$SECTION" | tr -d "[:space:]")" ]; then
+                echo "### Ringkasan Perubahan"
+                echo "$SECTION"
+                echo ""
+              fi
+            fi
+
+            echo "### Daftar Commit"
+            if [ -n "$PREV_TAG" ] && git rev-parse "$PREV_TAG" >/dev/null 2>&1; then
+              echo "Perubahan sejak rilis **$PREV_TAG**:"
+              echo ""
+              COMMIT_LOG=$(git log --no-merges --pretty=format:"- \`%h\` %s (%an)" "${PREV_TAG}..HEAD")
+            else
+              COMMIT_LOG=$(git log --no-merges -n 20 --pretty=format:"- \`%h\` %s (%an)")
+            fi
+
+            if [ -n "$COMMIT_LOG" ]; then
+              echo "$COMMIT_LOG"
+            else
+              echo "- Tidak ada perubahan commit baru sejak rilis sebelumnya."
+            fi
+          } > dist/release-notes.md
+
+          cat dist/release-notes.md
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LirikPlay-release-apk
+          path: |
+            dist/LirikPlay-release.apk
+            dist/LirikPlay-release.apk.sha256
+            dist/release-notes.md
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.changelog.outputs.tag }}"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/LirikPlay-release.apk --clobber
+            gh release upload "$TAG" dist/LirikPlay-release.apk dist/LirikPlay-release.apk.sha256 --clobber
+            gh release edit "$TAG" --title "LirikPlay $TAG" --notes-file dist/release-notes.md
           else
-            gh release create "$TAG" dist/LirikPlay-release.apk \
+            gh release create "$TAG" dist/LirikPlay-release.apk dist/LirikPlay-release.apk.sha256 \
               --title "LirikPlay $TAG" \
-              --notes "Release APK LirikPlay dibuat otomatis melalui GitHub Actions."
+              --notes-file dist/release-notes.md
           fi
